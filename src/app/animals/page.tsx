@@ -1,0 +1,85 @@
+import Link from "next/link"
+import { Suspense } from "react"
+import { HerdFilters } from "@/components/herd-filters"
+import { listAnimals } from "@/lib/db"
+import { formatDate } from "@/lib/dates"
+import { SPECIES_TONE, sexLabel, speciesLabel, statusLabel } from "@/lib/species"
+import { isSpecies, isStatus } from "@/lib/species"
+import type { Animal } from "@/lib/types"
+
+export default async function HerdPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; species?: string; status?: string }>
+}) {
+  const params = await searchParams
+  const q = (params.q ?? "").trim().toLowerCase()
+  const species = params.species && isSpecies(params.species) ? params.species : null
+  const status = params.status && isStatus(params.status) ? params.status : null
+  const animals = listAnimals().filter((animal) => {
+    if (species && animal.species !== species) return false
+    if (status && animal.status !== status) return false
+    if (!q) return true
+    const haystack = [animal.name, animal.tag, animal.breed, animal.color_notes, animal.notes, animal.sire_name, animal.dam_name]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+    return haystack.includes(q)
+  })
+
+  return (
+    <div className="grid gap-4">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl">Herd</h1>
+          <p className="text-sm text-muted-foreground">
+            {animals.length} showing · {listAnimals().length} in the book
+          </p>
+        </div>
+        <Link href="/animals/new" className="inline-flex h-11 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
+          Add
+        </Link>
+      </div>
+      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading filters…</p>}>
+        <HerdFilters />
+      </Suspense>
+      {animals.length === 0 ? (
+        <p className="rounded-xl bg-card px-4 py-6 text-sm text-muted-foreground ring-1 ring-foreground/10">
+          {listAnimals().length === 0
+            ? "The book is empty. Add an animal, or import a CSV from Data."
+            : "No animals match this search."}
+        </p>
+      ) : (
+        <ul className="grid gap-2">
+          {animals.map((animal) => (
+            <li key={animal.id}>
+              <AnimalCard animal={animal} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function AnimalCard({ animal }: { animal: Animal }) {
+  return (
+    <Link href={`/animals/${animal.id}`} className="block rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-heading text-xl leading-tight">{animal.name}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {sexLabel(animal.sex)}
+            {animal.breed ? ` · ${animal.breed}` : ""}
+            {animal.tag ? ` · tag ${animal.tag}` : ""}
+            {animal.birth_date ? ` · born ${formatDate(animal.birth_date)}` : ""}
+          </p>
+        </div>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${SPECIES_TONE[animal.species]}`}>
+          {speciesLabel(animal.species)}
+        </span>
+      </div>
+      <p className="mt-2 text-xs tracking-wide text-muted-foreground uppercase">{statusLabel(animal.status)}</p>
+    </Link>
+  )
+}

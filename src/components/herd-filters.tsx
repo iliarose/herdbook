@@ -1,0 +1,71 @@
+"use client"
+
+import { useRouter, useSearchParams } from "next/navigation"
+import { Input } from "@/components/ui/input"
+import { Choice } from "@/components/choice"
+import { SPECIES_LABEL } from "@/lib/species"
+import type { Species, Status } from "@/lib/types"
+
+export function HerdFilters() {
+  const router = useRouter()
+  const params = useSearchParams()
+  const q = params.get("q") ?? ""
+  const species = params.get("species") ?? "all"
+  const status = params.get("status") ?? "all"
+
+  function push(next: { q?: string; species?: string; status?: string }) {
+    const search = new URLSearchParams(params.toString())
+    const speciesValue = next.species ?? species
+    const statusValue = next.status ?? status
+    const query = next.q ?? q
+    if (query) search.set("q", query)
+    else search.delete("q")
+    if (speciesValue && speciesValue !== "all") search.set("species", speciesValue)
+    else search.delete("species")
+    if (statusValue && statusValue !== "all") search.set("status", statusValue)
+    else search.delete("status")
+    const qs = search.toString()
+    router.push(qs ? `/animals?${qs}` : "/animals")
+  }
+
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const data = new FormData(event.currentTarget)
+        push({ q: String(data.get("q") ?? "") })
+      }}
+    >
+      <Input
+        name="q"
+        defaultValue={q}
+        placeholder="Search name, tag, breed, color, parents"
+        className="h-11 bg-card text-base md:text-base"
+        aria-label="Search the herd"
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <Choice
+          name="species_filter"
+          value={species}
+          onValueChange={(value) => push({ species: value as Species | "all" })}
+          options={[
+            { value: "all", label: "All species" },
+            ...(Object.keys(SPECIES_LABEL) as Species[]).map((item) => ({ value: item, label: SPECIES_LABEL[item] })),
+          ]}
+        />
+        <Choice
+          name="status_filter"
+          value={status}
+          onValueChange={(value) => push({ status: value as Status | "all" })}
+          options={[
+            { value: "all", label: "Any status" },
+            { value: "active", label: "Active" },
+            { value: "sold", label: "Sold" },
+            { value: "deceased", label: "Deceased" },
+          ]}
+        />
+      </div>
+    </form>
+  )
+}
