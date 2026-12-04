@@ -1,0 +1,14 @@
+services:
+  herd-book:
+    build: .
+    ports:
+      - "47231:47231"
+    environment:
+      DATABASE_PATH: /data/herd.sqlite
+      PORT: "47231"
+    volumes:
+      - herd-data:/data
+    restart: unless-stopped
+
+volumes:
+  herd-data:

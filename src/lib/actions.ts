@@ -1,0 +1,480 @@
+"use server"
+
+import { revalidatePath } from "next/cache"
+import { isIsoDate } from "./dates"
+import {
+  getAnimal,
+  getDb,
+  listAnimals,
+  nowStamp,
+  settingFor,
+} from "./db"
+import { isHalter, isSex, isSpecies, isStatus, SPECIES_DEFAULTS } from "./species"
+import { importHerdCsv, importNotebook } from "./transfer"
+import type { A2Status, PolledStatus, Species } from "./types"
+
+export type ActionResult = { error: string } | { ok: true; href?: string; message?: string }
+
+function refresh() {
+  revalidatePath("/", "layout")
+}
+
+function text(form: FormData, key: string): string | null {
+  const value = form.get(key)
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  return trimmed ? trimmed : null
+}
+
+function requireDate(form: FormData, key: string, label: string): { value: string | null; error?: string } {
+  const value = text(form, key)
+  if (!value) return { value: null, error: `${label} needs a date.` }
+  if (!isIsoDate(value)) return { value: null, error: `${label} needs a real date.` }
+  return { value }
+}
+
+function optionalDate(form: FormData, key: string, label: string): { value: string | null; error?: string } {
+  const value = text(form, key)
+  if (!value) return { value: null }
+  if (!isIsoDate(value)) return { value: null, error: `${label} needs a real date.` }
+  return { value }
+}
+
+function optionalNumber(form: FormData, key: string, label: string): { value: number | null; error?: string } {
+  const value = text(form, key)
+  if (!value) return { value: null }
+  const n = Number(value)
+  if (!Number.isFinite(n)) return { value: null, error: `${label} needs a number.` }
+  return { value: n }
+}
+
+function optionalInt(form: FormData, key: string, label: string): { value: number | null; error?: string } {
+  const parsed = optionalNumber(form, key, label)
+  if (parsed.error || parsed.value === null) return parsed
+  return { value: Math.round(parsed.value) }
+}
+
+const A2 = new Set(["A2/A2", "A1/A2", "A1/A1", "untested"])
+const POLLED = new Set(["PP", "Pp", "pp", "untested"])
+
+export async function saveAnimal(form: FormData): Promise<ActionResult> {
+  const idRaw = text(form, "id")
+  const id = idRaw ? Number(idRaw) : null
+  const name = text(form, "name")
+  const speciesRaw = text(form, "species")
+  if (!name) return { error: "A name is required." }
+  if (!speciesRaw || !isSpecies(speciesRaw)) return { error: "Choose a species." }
+  const sexRaw = text(form, "sex") ?? "unknown"
+  const statusRaw = text(form, "status") ?? "active"
+  const halterRaw = text(form, "halter_status") ?? "not_started"
+  if (!isSex(sexRaw)) return { error: "Choose a sex, or leave it unknown." }
+  if (!isStatus(statusRaw)) return { error: "Choose a status." }
+  if (!isHalter(halterRaw)) return { error: "Choose a halter training status." }
+
+  const birth = optionalDate(form, "birth_date", "Birth date")
+  if (birth.error) return { error: birth.error }
+  const statusDate = optionalDate(form, "status_date", "Status date")
+  if (statusDate.error) return { error: statusDate.error }
+  const height = optionalNumber(form, "birth_height_in", "Birth height")
+  if (height.error) return { error: height.error }
+  const currentHeight = optionalNumber(form, "current_height_in", "Current height")
+  if (currentHeight.error) return { error: currentHeight.error }
+  const halterAge = optionalInt(form, "halter_age_days", "Halter age")
+  if (halterAge.error) return { error: halterAge.error }
+  if (halterAge.value !== null && halterAge.value < 0) return { error: "Halter age cannot be negative." }
+  if (height.value !== null && height.value < 0) return { error: "Birth height cannot be negative." }
+  if (currentHeight.value !== null && currentHeight.value < 0) return { error: "Current height cannot be negative." }
+
+  const a2 = text(form, "a2_status")
+  const polled = text(form, "polled_status")
+  if (a2 && !A2.has(a2)) return { error: "A2 status is not one of the listed choices." }
+  if (polled && !POLLED.has(polled)) return { error: "Polled status is not one of the listed choices." }
+
+  const sirePick = text(form, "sire_animal_id")
+  const damPick = text(form, "dam_animal_id")
+  const animals = listAnimals()
+  const sireAnimal = sirePick && sirePick !== "none" ? animals.find((animal) => animal.id === Number(sirePick)) : undefined
+  const damAnimal = damPick && damPick !== "none" ? animals.find((animal) => animal.id === Number(damPick)) : undefined
+  if (sirePick && sirePick !== "none" && !sireAnimal) return { error: "That sire is no longer in the herd." }
+  if (damPick && damPick !== "none" && !damAnimal) return { error: "That dam is no longer in the herd." }
+  if (id && (sireAnimal?.id === id || damAnimal?.id === id)) return { error: "An animal cannot be its own parent." }
+
+  const sireName = sireAnimal?.name ?? text(form, "sire_name")
+  const damName = damAnimal?.name ?? text(form, "dam_name")
+  const now = nowStamp()
+  const db = getDb()
+  const fields = {
+    name,
+    tag: text(form, "tag"),
+    species: speciesRaw,
+    sex: sexRaw,
+    breed: text(form, "breed"),
+    birth_date: birth.value,
+    birth_height_in: height.value,
+    birth_weight: text(form, "birth_weight"),
+    color_notes: text(form, "color_notes"),
+    status: statusRaw,
+    status_date: statusRaw === "active" ? null : statusDate.value,
+    status_notes: statusRaw === "active" ? null : text(form, "status_notes"),
+    a2_status: (speciesRaw === "cattle" ? a2 : a2) as A2Status | null,
+    polled_status: polled as PolledStatus | null,
+    no_vaccines: text(form, "no_vaccines") === "1" ? 1 : 0,
+    sire_animal_id: sireAnimal?.id ?? null,
+    sire_name: sireName,
+    dam_animal_id: damAnimal?.id ?? null,
+    dam_name: damName,
+    current_height_in: currentHeight.value,
+    notes: text(form, "notes"),
+    halter_status: halterRaw,
+    halter_age_days: halterAge.value,
+    updated_at: now,
+  }
+
+  let savedId = id
+  if (id) {
+    const existing = getAnimal(id)
+    if (!existing) return { error: "That animal is no longer in the book." }
+    db.prepare(`
+      UPDATE animals SET
+        name=@name, tag=@tag, species=@species, sex=@sex, breed=@breed,
+        birth_date=@birth_date, birth_height_in=@birth_height_in, birth_weight=@birth_weight,
+        color_notes=@color_notes, status=@status, status_date=@status_date, status_notes=@status_notes,
+        a2_status=@a2_status, polled_status=@polled_status, no_vaccines=@no_vaccines,
+        sire_animal_id=@sire_animal_id, sire_name=@sire_name, dam_animal_id=@dam_animal_id, dam_name=@dam_name,
+        current_height_in=@current_height_in, notes=@notes, halter_status=@halter_status,
+        halter_age_days=@halter_age_days, updated_at=@updated_at
+      WHERE id=@id
+    `).run({ ...fields, id })
+  } else {
+    const result = db.prepare(`
+      INSERT INTO animals (
+        name, tag, species, sex, breed, birth_date, birth_height_in, birth_weight, color_notes,
+        status, status_date, status_notes, a2_status, polled_status, no_vaccines,
+        sire_animal_id, sire_name, dam_animal_id, dam_name, current_height_in, notes,
+        halter_status, halter_age_days, created_at, updated_at
+      ) VALUES (
+        @name, @tag, @species, @sex, @breed, @birth_date, @birth_height_in, @birth_weight, @color_notes,
+        @status, @status_date, @status_notes, @a2_status, @polled_status, @no_vaccines,
+        @sire_animal_id, @sire_name, @dam_animal_id, @dam_name, @current_height_in, @notes,
+        @halter_status, @halter_age_days, @created_at, @updated_at
+      )
+    `).run({ ...fields, created_at: now })
+    savedId = Number(result.lastInsertRowid)
+  }
+  refresh()
+  return { ok: true, href: `/animals/${savedId}` }
+}
+
+export async function deleteAnimal(form: FormData): Promise<ActionResult> {
+  const id = Number(text(form, "id"))
+  const animal = getAnimal(id)
+  if (!animal) return { error: "That animal is already gone." }
+  const db = getDb()
+  const run = db.transaction(() => {
+    db.prepare("UPDATE animals SET dam_name = COALESCE(dam_name, ?), dam_animal_id = NULL WHERE dam_animal_id = ?").run(animal.name, id)
+    db.prepare("UPDATE animals SET sire_name = COALESCE(sire_name, ?), sire_animal_id = NULL WHERE sire_animal_id = ?").run(animal.name, id)
+    db.prepare("UPDATE breedings SET sire_name = COALESCE(sire_name, ?), sire_animal_id = NULL WHERE sire_animal_id = ?").run(animal.name, id)
+    db.prepare("DELETE FROM animals WHERE id = ?").run(id)
+  })
+  run()
+  refresh()
+  return { ok: true, href: "/animals" }
+}
+
+function animalOrError(form: FormData): { id: number } | { error: string } {
+  const id = Number(text(form, "animal_id"))
+  if (!getAnimal(id)) return { error: "That animal is no longer in the book." }
+  return { id }
+}
+
+export async function saveTreatment(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  const name = text(form, "name")
+  const given = requireDate(form, "given_on", "Medicine")
+  if (!name) return { error: "Name the medicine or supplement." }
+  if (given.error || !given.value) return { error: given.error ?? "A date is required." }
+  const withdrawal = optionalDate(form, "withdrawal_date", "Withdrawal")
+  if (withdrawal.error) return { error: withdrawal.error }
+  const id = text(form, "record_id")
+  const fields = [name, text(form, "dose"), given.value, text(form, "route"), text(form, "notes"), withdrawal.value, animal.id]
+  const db = getDb()
+  if (id) {
+    db.prepare(`
+      UPDATE treatments
+      SET name=?, dose=?, given_on=?, route=?, notes=?, withdrawal_date=?
+      WHERE id=? AND animal_id=?
+    `).run(...fields.slice(0, 6), Number(id), animal.id)
+  } else {
+    db.prepare(`
+      INSERT INTO treatments (name, dose, given_on, route, notes, withdrawal_date, animal_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(...fields)
+  }
+  refresh()
+  return { ok: true }
+}
+
+export async function deleteTreatment(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  getDb().prepare("DELETE FROM treatments WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  refresh()
+  return { ok: true }
+}
+
+export async function saveVaccine(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  const name = text(form, "name")
+  const given = requireDate(form, "given_on", "Vaccine")
+  if (!name) return { error: "Name the vaccine." }
+  if (given.error || !given.value) return { error: given.error ?? "A date is required." }
+  const id = text(form, "record_id")
+  const db = getDb()
+  if (id) {
+    db.prepare("UPDATE vaccines SET name=?, given_on=?, notes=? WHERE id=? AND animal_id=?").run(
+      name,
+      given.value,
+      text(form, "notes"),
+      Number(id),
+      animal.id,
+    )
+  } else {
+    db.prepare("INSERT INTO vaccines (name, given_on, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+      name,
+      given.value,
+      text(form, "notes"),
+      animal.id,
+    )
+  }
+  refresh()
+  return { ok: true }
+}
+
+export async function deleteVaccine(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  getDb().prepare("DELETE FROM vaccines WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  refresh()
+  return { ok: true }
+}
+
+export async function saveHeat(form: FormData): Promise<ActionResult> {
+  const animalRow = animalOrError(form)
+  if ("error" in animalRow) return animalRow
+  const animal = getAnimal(animalRow.id)!
+  const observed = requireDate(form, "observed_on", "Heat")
+  if (observed.error || !observed.value) return { error: observed.error ?? "A date is required." }
+  const cycle = optionalInt(form, "cycle_days", "Cycle length")
+  if (cycle.error) return { error: cycle.error }
+  const days = cycle.value ?? settingFor(animal.species).cycle_days
+  if (days <= 0) return { error: "Cycle length has to be at least 1 day." }
+  const id = text(form, "record_id")
+  const db = getDb()
+  if (id) {
+    db.prepare("UPDATE heats SET observed_on=?, cycle_days=?, notes=? WHERE id=? AND animal_id=?").run(
+      observed.value,
+      days,
+      text(form, "notes"),
+      Number(id),
+      animal.id,
+    )
+  } else {
+    db.prepare("INSERT INTO heats (observed_on, cycle_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+      observed.value,
+      days,
+      text(form, "notes"),
+      animal.id,
+    )
+  }
+  refresh()
+  return { ok: true }
+}
+
+export async function deleteHeat(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  getDb().prepare("DELETE FROM heats WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  refresh()
+  return { ok: true }
+}
+
+export async function saveBreeding(form: FormData): Promise<ActionResult> {
+  const animalRow = animalOrError(form)
+  if ("error" in animalRow) return animalRow
+  const animal = getAnimal(animalRow.id)!
+  const bred = optionalDate(form, "bred_on", "Breeding date")
+  if (bred.error) return { error: bred.error }
+  const actual = optionalDate(form, "actual_birth_date", "Birth date")
+  if (actual.error) return { error: actual.error }
+  const gestation = optionalInt(form, "gestation_days", "Gestation")
+  if (gestation.error) return { error: gestation.error }
+  if (gestation.value !== null && gestation.value <= 0) return { error: "Gestation has to be at least 1 day." }
+  const sirePick = text(form, "sire_animal_id")
+  const sireAnimal = sirePick && sirePick !== "none" ? listAnimals().find((item) => item.id === Number(sirePick)) : undefined
+  if (sirePick && sirePick !== "none" && !sireAnimal) return { error: "That sire is no longer in the herd." }
+  const days = gestation.value ?? (bred.value ? settingFor(animal.species).gestation_days : null)
+  const id = text(form, "record_id")
+  const fields = {
+    bred_on: bred.value,
+    sire_animal_id: sireAnimal?.id ?? null,
+    sire_name: sireAnimal?.name ?? text(form, "sire_name"),
+    gestation_days: days,
+    notes: text(form, "notes"),
+    actual_birth_date: actual.value,
+    outcome: text(form, "outcome"),
+    animal_id: animal.id,
+  }
+  const db = getDb()
+  if (id) {
+    db.prepare(`
+      UPDATE breedings SET
+        bred_on=@bred_on, sire_animal_id=@sire_animal_id, sire_name=@sire_name,
+        gestation_days=@gestation_days, notes=@notes, actual_birth_date=@actual_birth_date, outcome=@outcome
+      WHERE id=@id AND animal_id=@animal_id
+    `).run({ ...fields, id: Number(id) })
+  } else {
+    db.prepare(`
+      INSERT INTO breedings (
+        bred_on, sire_animal_id, sire_name, gestation_days, notes, actual_birth_date, outcome, animal_id
+      ) VALUES (
+        @bred_on, @sire_animal_id, @sire_name, @gestation_days, @notes, @actual_birth_date, @outcome, @animal_id
+      )
+    `).run(fields)
+  }
+  refresh()
+  return { ok: true }
+}
+
+export async function deleteBreeding(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  getDb().prepare("DELETE FROM breedings WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  refresh()
+  return { ok: true }
+}
+
+export async function saveHoof(form: FormData): Promise<ActionResult> {
+  const animalRow = animalOrError(form)
+  if ("error" in animalRow) return animalRow
+  const animal = getAnimal(animalRow.id)!
+  const trimmed = requireDate(form, "trimmed_on", "Hoof trim")
+  if (trimmed.error || !trimmed.value) return { error: trimmed.error ?? "A date is required." }
+  const interval = optionalInt(form, "interval_days", "Interval")
+  if (interval.error) return { error: interval.error }
+  const days = interval.value ?? settingFor(animal.species).hoof_interval_days
+  if (days <= 0) return { error: "The interval has to be at least 1 day." }
+  const id = text(form, "record_id")
+  const db = getDb()
+  if (id) {
+    db.prepare("UPDATE hoof_trims SET trimmed_on=?, interval_days=?, notes=? WHERE id=? AND animal_id=?").run(
+      trimmed.value,
+      days,
+      text(form, "notes"),
+      Number(id),
+      animal.id,
+    )
+  } else {
+    db.prepare("INSERT INTO hoof_trims (trimmed_on, interval_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+      trimmed.value,
+      days,
+      text(form, "notes"),
+      animal.id,
+    )
+  }
+  refresh()
+  return { ok: true }
+}
+
+export async function deleteHoof(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  getDb().prepare("DELETE FROM hoof_trims WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  refresh()
+  return { ok: true }
+}
+
+export async function saveNote(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  const note = text(form, "note")
+  if (!note) return { error: "Write the note before saving it." }
+  const year = optionalInt(form, "year", "Year")
+  if (year.error) return { error: year.error }
+  const id = text(form, "record_id")
+  const db = getDb()
+  if (id) {
+    db.prepare("UPDATE herd_notes SET note=?, year=?, source='edited' WHERE id=? AND animal_id=?").run(
+      note,
+      year.value,
+      Number(id),
+      animal.id,
+    )
+  } else {
+    db.prepare("INSERT INTO herd_notes (note, year, source, animal_id) VALUES (?, ?, 'manual', ?)").run(note, year.value, animal.id)
+  }
+  refresh()
+  return { ok: true }
+}
+
+export async function deleteNote(form: FormData): Promise<ActionResult> {
+  const animal = animalOrError(form)
+  if ("error" in animal) return animal
+  getDb().prepare("DELETE FROM herd_notes WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  refresh()
+  return { ok: true }
+}
+
+export async function saveSettings(form: FormData): Promise<ActionResult> {
+  const db = getDb()
+  const speciesList = Object.keys(SPECIES_DEFAULTS) as Species[]
+  for (const species of speciesList) {
+    const cycle = Number(text(form, `${species}_cycle_days`))
+    const gestation = Number(text(form, `${species}_gestation_days`))
+    const hoof = Number(text(form, `${species}_hoof_interval_days`))
+    const halter = Number(text(form, `${species}_halter_start_age_days`))
+    if (![cycle, gestation, hoof, halter].every((n) => Number.isFinite(n) && n > 0)) {
+      return { error: `Every ${species} number has to be at least 1 day.` }
+    }
+    db.prepare(`
+      UPDATE species_settings
+      SET cycle_days=?, gestation_days=?, hoof_interval_days=?, halter_start_age_days=?
+      WHERE species=?
+    `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), Math.round(halter), species)
+  }
+  refresh()
+  return { ok: true, message: "Defaults saved. New logs use these numbers. Dates already saved on a heat, breeding, or trim stay as they were." }
+}
+
+export async function importCsvAction(form: FormData): Promise<ActionResult> {
+  const file = form.get("file")
+  const pasted = text(form, "csv")
+  let body = pasted ?? ""
+  if (file instanceof File && file.size > 0) body = await file.text()
+  if (!body.trim()) return { error: "Choose a CSV file or paste the rows." }
+  const result = importHerdCsv(body)
+  refresh()
+  const summary = [
+    `${result.animalsCreated} animals added`,
+    `${result.animalsUpdated} updated`,
+    `${result.eventsCreated} records added`,
+    `${result.eventsSkipped} duplicates skipped`,
+  ].join(", ")
+  return {
+    ok: true,
+    message: result.warnings.length ? `${summary}. ${result.warnings.join(" ")}` : `${summary}.`,
+  }
+}
+
+export async function importNotebookAction(form: FormData): Promise<ActionResult> {
+  const body = text(form, "notebook")
+  if (!body) return { error: "Paste the calving rows first." }
+  const result = importNotebook(body, text(form, "add_sires") === "1")
+  refresh()
+  const summary = `${result.animalsCreated} animals added, ${result.animalsUpdated} calves updated, ${result.notesAdded} no-calf notes added.`
+  return {
+    ok: true,
+    message: result.warnings.length ? `${summary} ${result.warnings.join(" ")}` : summary,
+  }
+}
