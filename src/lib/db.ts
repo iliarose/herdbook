@@ -159,6 +159,19 @@ function migrate(db: Database.Database) {
     }
   })
   seedSettings()
+  const columns = db.prepare("PRAGMA table_info(animals)").all() as { name: string }[]
+  const names = new Set(columns.map((column) => column.name))
+  if (!names.has("buyer")) db.exec("ALTER TABLE animals ADD COLUMN buyer TEXT")
+  if (!names.has("sale_price")) db.exec("ALTER TABLE animals ADD COLUMN sale_price TEXT")
+  if (!names.has("registered")) db.exec("ALTER TABLE animals ADD COLUMN registered INTEGER")
+  if (!names.has("association")) db.exec("ALTER TABLE animals ADD COLUMN association TEXT")
+  if (!names.has("registration_number")) db.exec("ALTER TABLE animals ADD COLUMN registration_number TEXT")
+  db.prepare("INSERT INTO meta (key, value) VALUES ('halter_enabled', '0') ON CONFLICT(key) DO NOTHING").run()
+}
+
+export function halterEnabled(): boolean {
+  const row = getDb().prepare("SELECT value FROM meta WHERE key = 'halter_enabled'").get() as { value: string } | undefined
+  return row?.value === "1"
 }
 
 function seedIfEmpty(db: Database.Database) {

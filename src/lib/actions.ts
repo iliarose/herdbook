@@ -5,6 +5,7 @@ import { isIsoDate } from "./dates"
 import {
   getAnimal,
   getDb,
+  halterEnabled,
   listAnimals,
   nowStamp,
   settingFor,
@@ -66,10 +67,22 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   if (!speciesRaw || !isSpecies(speciesRaw)) return { error: "Choose a species." }
   const sexRaw = text(form, "sex") ?? "unknown"
   const statusRaw = text(form, "status") ?? "active"
-  const halterRaw = text(form, "halter_status") ?? "not_started"
   if (!isSex(sexRaw)) return { error: "Choose a sex, or leave it unknown." }
   if (!isStatus(statusRaw)) return { error: "Choose a status." }
-  if (!isHalter(halterRaw)) return { error: "Choose a halter training status." }
+  const trackHalter = sexRaw === "female" && halterEnabled()
+  const existing = id ? getAnimal(id) : undefined
+  if (id && !existing) return { error: "That animal is no longer in the book." }
+  let halterStatus = existing?.halter_status ?? "not_started"
+  let halterAgeDays = existing?.halter_age_days ?? null
+  if (trackHalter) {
+    const halterRaw = text(form, "halter_status") ?? "not_started"
+    if (!isHalter(halterRaw)) return { error: "Choose a halter training status." }
+    const halterAge = optionalInt(form, "halter_age_days", "Halter age")
+    if (halterAge.error) return { error: halterAge.error }
+    if (halterAge.value !== null && halterAge.value < 0) return { error: "Halter age cannot be negative." }
+    halterStatus = halterRaw
+    halterAgeDays = halterAge.value
+  }
 
   const birth = optionalDate(form, "birth_date", "Birth date")
   if (birth.error) return { error: birth.error }
@@ -79,9 +92,6 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   if (height.error) return { error: height.error }
   const currentHeight = optionalNumber(form, "current_height_in", "Current height")
   if (currentHeight.error) return { error: currentHeight.error }
-  const halterAge = optionalInt(form, "halter_age_days", "Halter age")
-  if (halterAge.error) return { error: halterAge.error }
-  if (halterAge.value !== null && halterAge.value < 0) return { error: "Halter age cannot be negative." }
   if (height.value !== null && height.value < 0) return { error: "Birth height cannot be negative." }
   if (currentHeight.value !== null && currentHeight.value < 0) return { error: "Current height cannot be negative." }
 
@@ -109,6 +119,9 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
     species: speciesRaw,
     sex: sexRaw,
     breed: text(form, "breed"),
+    registered: text(form, "registered") === "1" ? 1 : text(form, "registered") === "0" ? 0 : null,
+    association: text(form, "association"),
+    registration_number: text(form, "registration_number"),
     birth_date: birth.value,
     birth_height_in: height.value,
     birth_weight: text(form, "birth_weight"),
@@ -116,6 +129,8 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
     status: statusRaw,
     status_date: statusRaw === "active" ? null : statusDate.value,
     status_notes: statusRaw === "active" ? null : text(form, "status_notes"),
+    buyer: statusRaw === "sold" ? text(form, "buyer") : null,
+    sale_price: statusRaw === "sold" ? text(form, "sale_price") : null,
     a2_status: (speciesRaw === "cattle" ? a2 : a2) as A2Status | null,
     polled_status: polled as PolledStatus | null,
     no_vaccines: text(form, "no_vaccines") === "1" ? 1 : 0,
@@ -125,20 +140,20 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
     dam_name: damName,
     current_height_in: currentHeight.value,
     notes: text(form, "notes"),
-    halter_status: halterRaw,
-    halter_age_days: halterAge.value,
+    halter_status: halterStatus,
+    halter_age_days: halterAgeDays,
     updated_at: now,
   }
 
   let savedId = id
   if (id) {
-    const existing = getAnimal(id)
-    if (!existing) return { error: "That animal is no longer in the book." }
     db.prepare(`
       UPDATE animals SET
         name=@name, tag=@tag, species=@species, sex=@sex, breed=@breed,
+        registered=@registered, association=@association, registration_number=@registration_number,
         birth_date=@birth_date, birth_height_in=@birth_height_in, birth_weight=@birth_weight,
         color_notes=@color_notes, status=@status, status_date=@status_date, status_notes=@status_notes,
+        buyer=@buyer, sale_price=@sale_price,
         a2_status=@a2_status, polled_status=@polled_status, no_vaccines=@no_vaccines,
         sire_animal_id=@sire_animal_id, sire_name=@sire_name, dam_animal_id=@dam_animal_id, dam_name=@dam_name,
         current_height_in=@current_height_in, notes=@notes, halter_status=@halter_status,
@@ -148,13 +163,15 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   } else {
     const result = db.prepare(`
       INSERT INTO animals (
-        name, tag, species, sex, breed, birth_date, birth_height_in, birth_weight, color_notes,
-        status, status_date, status_notes, a2_status, polled_status, no_vaccines,
+        name, tag, species, sex, breed, registered, association, registration_number,
+        birth_date, birth_height_in, birth_weight, color_notes,
+        status, status_date, status_notes, buyer, sale_price, a2_status, polled_status, no_vaccines,
         sire_animal_id, sire_name, dam_animal_id, dam_name, current_height_in, notes,
         halter_status, halter_age_days, created_at, updated_at
       ) VALUES (
-        @name, @tag, @species, @sex, @breed, @birth_date, @birth_height_in, @birth_weight, @color_notes,
-        @status, @status_date, @status_notes, @a2_status, @polled_status, @no_vaccines,
+        @name, @tag, @species, @sex, @breed, @registered, @association, @registration_number,
+        @birth_date, @birth_height_in, @birth_weight, @color_notes,
+        @status, @status_date, @status_notes, @buyer, @sale_price, @a2_status, @polled_status, @no_vaccines,
         @sire_animal_id, @sire_name, @dam_animal_id, @dam_name, @current_height_in, @notes,
         @halter_status, @halter_age_days, @created_at, @updated_at
       )
@@ -163,6 +180,40 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   }
   refresh()
   return { ok: true, href: `/animals/${savedId}` }
+}
+
+export async function markSold(form: FormData): Promise<ActionResult> {
+  const id = Number(text(form, "id"))
+  const animal = getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status === "deceased") return { error: "A deceased animal cannot be marked sold." }
+  const sold = requireDate(form, "status_date", "Sale date")
+  if (sold.error || !sold.value) return { error: sold.error ?? "A sale date is required." }
+  getDb()
+    .prepare(`
+      UPDATE animals
+      SET status = 'sold', status_date = ?, buyer = ?, sale_price = ?, status_notes = ?, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(sold.value, text(form, "buyer"), text(form, "sale_price"), text(form, "status_notes"), nowStamp(), id)
+  refresh()
+  return { ok: true }
+}
+
+export async function undoSale(form: FormData): Promise<ActionResult> {
+  const id = Number(text(form, "id"))
+  const animal = getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status !== "sold") return { error: "This animal is not marked sold." }
+  getDb()
+    .prepare(`
+      UPDATE animals
+      SET status = 'active', status_date = NULL, buyer = NULL, sale_price = NULL, status_notes = NULL, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(nowStamp(), id)
+  refresh()
+  return { ok: true }
 }
 
 export async function deleteAnimal(form: FormData): Promise<ActionResult> {
@@ -433,16 +484,32 @@ export async function saveSettings(form: FormData): Promise<ActionResult> {
     const cycle = Number(text(form, `${species}_cycle_days`))
     const gestation = Number(text(form, `${species}_gestation_days`))
     const hoof = Number(text(form, `${species}_hoof_interval_days`))
-    const halter = Number(text(form, `${species}_halter_start_age_days`))
-    if (![cycle, gestation, hoof, halter].every((n) => Number.isFinite(n) && n > 0)) {
+    const halterText = text(form, `${species}_halter_start_age_days`)
+    if (![cycle, gestation, hoof].every((n) => Number.isFinite(n) && n > 0)) {
       return { error: `Every ${species} number has to be at least 1 day.` }
     }
-    db.prepare(`
-      UPDATE species_settings
-      SET cycle_days=?, gestation_days=?, hoof_interval_days=?, halter_start_age_days=?
-      WHERE species=?
-    `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), Math.round(halter), species)
+    if (halterText) {
+      const halter = Number(halterText)
+      if (!Number.isFinite(halter) || halter <= 0) {
+        return { error: `Every ${species} number has to be at least 1 day.` }
+      }
+      db.prepare(`
+        UPDATE species_settings
+        SET cycle_days=?, gestation_days=?, hoof_interval_days=?, halter_start_age_days=?
+        WHERE species=?
+      `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), Math.round(halter), species)
+    } else {
+      db.prepare(`
+        UPDATE species_settings
+        SET cycle_days=?, gestation_days=?, hoof_interval_days=?
+        WHERE species=?
+      `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), species)
+    }
   }
+  db.prepare(`
+    INSERT INTO meta (key, value) VALUES ('halter_enabled', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(text(form, "halter_enabled") === "1" ? "1" : "0")
   refresh()
   return { ok: true, message: "Defaults saved. New logs use these numbers. Dates already saved on a heat, breeding, or trim stay as they were." }
 }

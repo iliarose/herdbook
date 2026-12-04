@@ -10,17 +10,22 @@ import type { Animal } from "@/lib/types"
 export default async function HerdPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; species?: string; status?: string }>
+  searchParams: Promise<{ q?: string; species?: string; status?: string; breed?: string; registered?: string }>
 }) {
   const params = await searchParams
   const q = (params.q ?? "").trim().toLowerCase()
   const species = params.species && isSpecies(params.species) ? params.species : null
-  const status = params.status && isStatus(params.status) ? params.status : null
-  const animals = listAnimals().filter((animal) => {
+  const status = params.status === "all" ? null : params.status && isStatus(params.status) ? params.status : "active"
+  const breed = params.breed?.trim() || null
+  const registered = params.registered === "yes" ? 1 : params.registered === "no" ? 0 : null
+  const all = listAnimals()
+  const animals = all.filter((animal) => {
     if (species && animal.species !== species) return false
     if (status && animal.status !== status) return false
+    if (breed && animal.breed !== breed) return false
+    if (registered !== null && animal.registered !== registered) return false
     if (!q) return true
-    const haystack = [animal.name, animal.tag, animal.breed, animal.color_notes, animal.notes, animal.sire_name, animal.dam_name]
+    const haystack = [animal.name, animal.tag, animal.breed, animal.association, animal.registration_number, animal.color_notes, animal.notes, animal.sire_name, animal.dam_name, animal.buyer]
       .filter(Boolean)
       .join(" ")
       .toLowerCase()
@@ -33,7 +38,7 @@ export default async function HerdPage({
         <div>
           <h1 className="text-3xl">Herd</h1>
           <p className="text-sm text-muted-foreground">
-            {animals.length} showing · {listAnimals().length} in the book
+            {animals.length} showing · {all.filter((animal) => animal.status === "active").length} active · {all.length} in the book
           </p>
         </div>
         <Link href="/animals/new" className="inline-flex h-11 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
@@ -45,9 +50,11 @@ export default async function HerdPage({
       </Suspense>
       {animals.length === 0 ? (
         <p className="rounded-xl bg-card px-4 py-6 text-sm text-muted-foreground ring-1 ring-foreground/10">
-          {listAnimals().length === 0
+          {all.length === 0
             ? "The book is empty. Add an animal, or import a CSV from Data."
-            : "No animals match this search."}
+            : status === "active"
+              ? "No active animals match. Sold and deceased animals stay in the book — choose Sold or Any status to see them."
+              : "No animals match this search."}
         </p>
       ) : (
         <ul className="grid gap-2">

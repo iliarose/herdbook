@@ -57,6 +57,7 @@ export function buildAgenda(args: {
   treatments: Treatment[]
   settings: SpeciesSetting[]
   today: string
+  halterEnabled?: boolean
 }): { overdue: DueItem[]; upcoming: DueItem[]; undated: UndatedItem[]; neverTrimmed: Animal[] } {
   const settings = new Map(args.settings.map((row) => [row.species, row]))
   const overdue: DueItem[] = []
@@ -126,7 +127,7 @@ export function buildAgenda(args: {
       })
     }
 
-    if (animal.halter_status === "not_started") {
+    if (args.halterEnabled && animal.sex === "female" && animal.halter_status === "not_started") {
       const age = animal.halter_age_days ?? setting.halter_start_age_days
       if (animal.birth_date) {
         const date = addDays(animal.birth_date, age)

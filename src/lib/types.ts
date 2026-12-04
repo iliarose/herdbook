@@ -23,6 +23,9 @@ export type Animal = {
   species: Species
   sex: Sex
   breed: string | null
+  registered: number | null
+  association: string | null
+  registration_number: string | null
   birth_date: string | null
   birth_height_in: number | null
   birth_weight: string | null
@@ -30,6 +33,8 @@ export type Animal = {
   status: Status
   status_date: string | null
   status_notes: string | null
+  buyer: string | null
+  sale_price: string | null
   a2_status: A2Status | null
   polled_status: PolledStatus | null
   no_vaccines: number
