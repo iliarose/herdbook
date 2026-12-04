@@ -35,35 +35,11 @@ npm test
 - Each animal page lists offspring and the full history.
 - CSV export and import, plus a paste box for a yearly calving page. A calf of `-` becomes a note that there was no calf that year, not an animal.
 
-## Animals loaded from the note
+## Animals loaded from the notebook
 
-Nine animals were loaded from names in the request. The calving notebook files (`cow-records.pdf` and the pdftotext extraction) were not on disk when the book was seeded, so yearly rows were not copied and no missing date, sire, or height was invented.
+`data/cow-records.txt` is the calving notebook. The first launch loads every named calf as a cow, links parents who are in the herd, and stores outside sires as text. Dash years become a note on the dam. The same decisions are listed under Notebook notes in the app.
 
-| Animal | What was stored |
-| --- | --- |
-| Melody | Female cattle, active, current height 42 in |
-| Rainy | Female cattle, active, current height 50 in. A calf who later became a parent; the birth row was not in the text |
-| Sugar | Female cattle, active, current height 43 in. Dam of Teddy |
-| Cocoa Puff | Female cattle, active, current height 44 in |
-| Cinnamon Cocoa Puff | Female cattle, deceased 2022, current height 42 in. No month or day |
-| Teddy | Cattle, sex unknown, born September 19, 2021, dam Sugar. Birth height and sire not in the text |
-| Tommy | Cattle, sex unknown, active. Birth row not in the text |
-| Rocky | Cattle, sex unknown, active. Birth row not in the text |
-| Nessie | Female cattle, deceased 2023, put down shortly after giving birth. Bred through the fence to Charolais `charis` (outside sire, not a herd animal). Her calf was not created |
-
-Open **Notebook notes** in the app for the full list. The short version:
-
-- `cocoa`, `cocoa puff`, and `coco` are one cow, Cocoa Puff.
-- `cinnamon` is Cinnamon Cocoa Puff, who passed in 2022.
-- Height-list names were lowercase and are stored in title case.
-- Those heights are current heights, not birth heights.
-- The five cows on the height list are recorded as female because the list is “current cow heights.”
-- Teddy, Tommy, and Rocky stay sex unknown. A masculine name was not treated as a sex.
-- Rainy, Tommy, Teddy, and Rocky are cattle because they are calves from the cow notebook. Their later offspring are not named, so none were added.
-- Everyone except Cinnamon Cocoa Puff and Nessie is active, because the note does not say otherwise.
-- Rocking Robins and Jackman are examples of outside bulls you can type. They were not added.
-- A2, polled, tags, breeds, colors, and the no-vaccines flag were not in the note, so they are blank rather than “untested” or “no vaccines.”
-- Dash rows (no calf that year) could not be copied. Pasting a page later treats `-` as a note.
+There are 18 cattle. Cocoa, coco, and cocoa puff are Cocoa Puff. Cinnamon is Cinnamon Cocoa Puff, who passed in 2022. Rainy the 2023 calf is the same Rainy whose current height is 50 in. Teddy, Tommy, and Rocky are male because they sired calves. Rocking Robins, Jackman, and Charis are outside sires, not animals in the herd. Nessie’s 2023 line does not name a calf.
 
 ## Deploy
 

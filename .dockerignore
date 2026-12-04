@@ -1,5 +1,6 @@
 node_modules
 .next
-data
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
 .git
-*.md

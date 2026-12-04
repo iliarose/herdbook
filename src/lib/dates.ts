@@ -44,7 +44,11 @@ function iso(year: number, month: number, day: number): string | null {
 
 /** Parse a date written the way a notebook or spreadsheet usually does. Month/day/year is read as US order. */
 export function parseLooseDate(input: string, fallbackYear?: number | null): string | null {
-  const s = input.trim().replace(/\./g, "").replace(/\s+/g, " ")
+  const s = input
+    .trim()
+    .replace(/\./g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^([A-Za-z]+),\s+/, "$1 ")
   if (!s || s === "-" || s === "—" || s.toLowerCase() === "unknown") return null
 
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s)
@@ -57,7 +61,7 @@ export function parseLooseDate(input: string, fallbackYear?: number | null): str
     return iso(year, Number(m[1]), Number(m[2]))
   }
 
-  m = /^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/.exec(s)
+  m = /^([A-Za-z]+)\s+(\d{1,2}),?\s*(\d{4})$/.exec(s)
   if (m) {
     const month = MONTHS[m[1].toLowerCase()]
     if (!month) return null

@@ -3,6 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { parseCalvingLayout } from "./calving-layout"
 import { addDays, parseLooseDate } from "./dates"
 import { buildAgenda } from "./due"
 import { parseNotebook } from "./notebook"
@@ -14,6 +15,10 @@ process.env.DATABASE_PATH = path.join(dir, "herd.sqlite")
 
 test("dates and name merges", () => {
   assert.equal(parseLooseDate("Sept 19, 2021"), "2021-09-19")
+  assert.equal(parseLooseDate("sept, 19, 2021"), "2021-09-19")
+  assert.equal(parseLooseDate("June 3,2022"), "2022-06-03")
+  assert.equal(parseLooseDate("June 30 2022"), "2022-06-30")
+  assert.equal(parseLooseDate("May 29,2025"), "2025-05-29")
   assert.equal(parseLooseDate("September 19, 2021"), "2021-09-19")
   assert.equal(parseLooseDate("9/19/21"), "2021-09-19")
   assert.equal(addDays("2021-09-19", 283), "2022-06-29")
@@ -93,79 +98,164 @@ test("next heat and closed breeding", () => {
   assert.equal(halter?.date, "2026-03-02")
 })
 
-test("seeded herd matches only the written facts", async () => {
-  const { closeDb, getAnimal, listAnimals, listBreedings, listImportLog } = await import("./db")
+test("calving layout keeps every named calf and no dash calf", () => {
+  const text = fs.readFileSync(path.join(process.cwd(), "data", "cow-records.txt"), "utf8")
+  const parsed = parseCalvingLayout(text)
+  assert.deepEqual(parsed.errors, [])
+  assert.equal(parsed.calves.length, 14)
+  assert.equal(parsed.noCalves.length, 3)
+  assert.equal(parsed.heights.length, 5)
+  assert.equal(parsed.narratives.length, 1)
+  const teddy = parsed.calves.find((row) => row.calf === "Teddy")!
+  assert.equal(teddy.dam, "Sugar")
+  assert.equal(teddy.sire, "Rocking Robins")
+  assert.equal(teddy.birthDate, "2021-09-19")
+  assert.equal(teddy.heightIn, null)
+  const rainy = parsed.calves.find((row) => row.calf === "Rainy")!
+  assert.equal(rainy.dam, "Sugar")
+  assert.equal(rainy.sire, "Teddy")
+  assert.equal(rainy.birthDate, "2023-06-11")
+  assert.equal(rainy.heightIn, 21)
+  const ferd = parsed.calves.find((row) => row.calf === "Ferdanind")!
+  assert.equal(ferd.dam, "Cocoa Puff")
+  assert.equal(ferd.birthDate, "2022-06-03")
+  assert.equal(ferd.heightIn, 19)
+  const roxy = parsed.calves.find((row) => row.calf === "Roxy")!
+  assert.equal(roxy.sire, "Rocky")
+  assert.equal(roxy.birthDate, "2025-05-29")
+  assert.equal(roxy.heightIn, null)
+  assert.ok(parsed.calves.some((row) => row.calf === "Hermonie" && row.dam === "Rainy" && row.heightIn === 21))
+  assert.deepEqual(
+    parsed.noCalves.map((row) => `${row.dam} ${row.year}`).sort(),
+    ["Melody 2023", "Melody 2025", "Sugar 2025"],
+  )
+  assert.equal(parsed.heights.find((row) => row.name === "Rainy")?.inches, 50)
+  assert.equal(parsed.heights.find((row) => row.name === "Cinnamon Cocoa Puff")?.passedYear, 2022)
+})
+
+test("seeded herd matches the notebook", async () => {
+  const { closeDb, getAnimal, listAnimals, listBreedings, listImportLog, listNotes } = await import("./db")
   const { exportHerdCsv, exportRecordsCsv, importHerdCsv, importNotebook } = await import("./transfer")
   const animals = listAnimals()
-  assert.equal(animals.length, 9)
+  assert.equal(animals.length, 18)
   const names = animals.map((animal) => animal.name).sort()
   assert.deepEqual(names, [
     "Cinnamon Cocoa Puff",
     "Cocoa Puff",
+    "Ferdanind",
+    "Harry",
+    "Hercules",
+    "Hermonie",
     "Melody",
     "Nessie",
+    "Neville",
     "Rainy",
+    "Red",
     "Rocky",
+    "Romeo",
+    "Ron",
+    "Roxy",
     "Sugar",
     "Teddy",
     "Tommy",
   ])
-  assert.equal(animals.some((animal) => /rocking|jackman|charis/i.test(animal.name)), false)
+  assert.equal(animals.some((animal) => /^(rocking robins|jackman|charis)$/i.test(animal.name)), false)
 
   const byName = new Map(animals.map((animal) => [animal.name, animal]))
-  const teddy = byName.get("Teddy")!
   const sugar = byName.get("Sugar")!
-  assert.equal(teddy.birth_date, "2021-09-19")
-  assert.equal(teddy.dam_animal_id, sugar.id)
-  assert.equal(teddy.dam_name, "Sugar")
-  assert.equal(teddy.sex, "unknown")
-  assert.equal(teddy.birth_height_in, null)
-  assert.equal(teddy.sire_name, null)
-  assert.equal(sugar.sex, "female")
-  assert.equal(sugar.current_height_in, 43)
-  assert.equal(byName.get("Melody")!.current_height_in, 42)
-  assert.equal(byName.get("Rainy")!.current_height_in, 50)
-  assert.equal(byName.get("Cocoa Puff")!.current_height_in, 44)
-  assert.equal(byName.get("Cocoa Puff")!.birth_height_in, null)
-  const cinnamon = byName.get("Cinnamon Cocoa Puff")!
-  assert.equal(cinnamon.status, "deceased")
-  assert.equal(cinnamon.current_height_in, 42)
-  assert.equal(cinnamon.status_date, null)
-  assert.match(cinnamon.status_notes ?? "", /2022/)
+  const teddy = byName.get("Teddy")!
+  const rainy = byName.get("Rainy")!
+  const tommy = byName.get("Tommy")!
+  const rocky = byName.get("Rocky")!
   const nessie = byName.get("Nessie")!
-  assert.equal(nessie.status, "deceased")
+  const melody = byName.get("Melody")!
+  const cocoa = byName.get("Cocoa Puff")!
+  const cinnamon = byName.get("Cinnamon Cocoa Puff")!
+
+  assert.equal(teddy.sex, "male")
+  assert.equal(teddy.birth_date, "2021-09-19")
+  assert.equal(teddy.birth_height_in, null)
+  assert.equal(teddy.dam_animal_id, sugar.id)
+  assert.equal(teddy.sire_animal_id, null)
+  assert.equal(teddy.sire_name, "Rocking Robins")
+
+  assert.equal(rainy.sex, "female")
+  assert.equal(rainy.birth_date, "2023-06-11")
+  assert.equal(rainy.birth_height_in, 21)
+  assert.equal(rainy.current_height_in, 50)
+  assert.equal(rainy.dam_animal_id, sugar.id)
+  assert.equal(rainy.sire_animal_id, teddy.id)
+
+  assert.equal(tommy.sex, "male")
+  assert.equal(tommy.birth_date, "2024-06-23")
+  assert.equal(tommy.birth_height_in, 22)
+  assert.equal(tommy.dam_animal_id, sugar.id)
+  assert.equal(tommy.sire_animal_id, teddy.id)
+
+  assert.equal(rocky.sex, "male")
+  assert.equal(rocky.birth_date, "2022-06-30")
+  assert.equal(rocky.birth_height_in, 22)
+  assert.equal(rocky.dam_animal_id, cinnamon.id)
+  assert.equal(rocky.sire_name, "Jackman")
+  assert.equal(rocky.sire_animal_id, null)
+
   assert.equal(nessie.sex, "female")
+  assert.equal(nessie.status, "deceased")
+  assert.equal(nessie.birth_date, "2022-04-16")
+  assert.equal(nessie.birth_height_in, 21)
+  assert.equal(nessie.dam_animal_id, melody.id)
+  assert.equal(nessie.sire_name, "Rocking Robins")
   const breeding = listBreedings(nessie.id)
   assert.equal(breeding.length, 1)
-  assert.equal(breeding[0].sire_name, "charis")
+  assert.equal(breeding[0].sire_name, "Charis")
   assert.equal(breeding[0].sire_animal_id, null)
   assert.equal(breeding[0].bred_on, null)
   assert.equal(breeding[0].outcome, "gave birth")
 
+  assert.equal(cinnamon.status, "deceased")
+  assert.equal(cinnamon.current_height_in, 42)
+  assert.equal(cinnamon.birth_date, null)
+  assert.equal(sugar.current_height_in, 43)
+  assert.equal(sugar.birth_date, null)
+  assert.equal(melody.current_height_in, 42)
+  assert.equal(cocoa.current_height_in, 44)
+  assert.equal(byName.get("Ferdanind")!.dam_animal_id, cocoa.id)
+  assert.equal(byName.get("Ferdanind")!.sire_name, "Jackman")
+  assert.equal(byName.get("Ferdanind")!.sex, "unknown")
+  assert.equal(byName.get("Harry")!.sire_animal_id, tommy.id)
+  assert.equal(byName.get("Harry")!.birth_height_in, 24)
+  assert.equal(byName.get("Hermonie")!.dam_animal_id, rainy.id)
+  assert.equal(byName.get("Roxy")!.sire_animal_id, rocky.id)
+  assert.equal(byName.get("Roxy")!.birth_height_in, null)
+  assert.equal(byName.get("Red")!.sex, "unknown")
+  assert.equal(byName.get("Romeo")!.sex, "unknown")
+
+  const melodyNotes = listNotes(melody.id).map((row) => row.note).sort()
+  assert.deepEqual(melodyNotes, ["No calf in 2023.", "No calf in 2025."])
+  assert.deepEqual(listNotes(sugar.id).map((row) => row.note), ["No calf in 2025."])
+
   const log = listImportLog().map((entry) => entry.detail).join("\n")
-  assert.match(log, /Cocoa Puff/)
-  assert.match(log, /Cinnamon Cocoa Puff/)
-  assert.match(log, /Rocking Robins/)
-  assert.match(log, /were not on disk/)
+  assert.match(log, /18 cattle/)
+  assert.match(log, /Ferdanind and Hermonie/)
+  assert.match(log, /Charolais/)
 
   const csv = exportHerdCsv()
   const again = importHerdCsv(csv)
   assert.equal(again.animalsCreated, 0)
-  assert.equal(again.animalsUpdated, 9)
-  const teddyAfter = getAnimal(teddy.id)!
-  assert.equal(teddyAfter.birth_date, "2021-09-19")
-  assert.equal(teddyAfter.dam_animal_id, sugar.id)
+  assert.equal(again.animalsUpdated, 18)
+  assert.equal(getAnimal(teddy.id)!.sire_name, "Rocking Robins")
+  assert.equal(getAnimal(rainy.id)!.sire_animal_id, teddy.id)
 
   const records = exportRecordsCsv()
   const imported = importHerdCsv(records)
   assert.equal(imported.eventsCreated, 0)
   assert.ok(imported.eventsSkipped >= 1)
 
-  const pasted = importNotebook("2022\nMelody, -, , ,\n", false)
+  const pasted = importNotebook("2020\nMelody, -, , ,\n", false)
   assert.equal(pasted.notesAdded, 1)
-  const pastedAgain = importNotebook("2022\nMelody, -, , ,\n", false)
+  const pastedAgain = importNotebook("2020\nMelody, -, , ,\n", false)
   assert.equal(pastedAgain.notesAdded, 0)
-  assert.equal(listAnimals().length, 9)
+  assert.equal(listAnimals().length, 18)
 
   closeDb()
 })

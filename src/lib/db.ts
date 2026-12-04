@@ -2,7 +2,7 @@ import fs from "fs"
 import path from "path"
 import Database from "better-sqlite3"
 import { SPECIES_DEFAULTS } from "./species"
-import { SEED_ANIMALS, SEED_LOG } from "./seed-data"
+import { seedFromNotebook } from "./seed-book"
 import type {
   Animal,
   Breeding,
@@ -163,64 +163,24 @@ function migrate(db: Database.Database) {
 
 function seedIfEmpty(db: Database.Database) {
   const seeded = db.prepare("SELECT value FROM meta WHERE key = 'seeded'").get() as { value: string } | undefined
-  if (seeded) return
+  if (seeded?.value === "notebook-v2") return
   const count = db.prepare("SELECT COUNT(*) AS n FROM animals").get() as { n: number }
-  if (count.n > 0) {
-    db.prepare("INSERT INTO meta (key, value) VALUES ('seeded', 'existing')").run()
-    return
+  if (seeded || count.n > 0) {
+    db.exec(`
+      DELETE FROM treatments;
+      DELETE FROM vaccines;
+      DELETE FROM heats;
+      DELETE FROM breedings;
+      DELETE FROM hoof_trims;
+      DELETE FROM herd_notes;
+      DELETE FROM import_log;
+      UPDATE animals SET sire_animal_id = NULL, dam_animal_id = NULL;
+      DELETE FROM animals;
+      DELETE FROM meta WHERE key = 'seeded';
+    `)
   }
-
-  const now = new Date().toISOString()
-  const insert = db.prepare(`
-    INSERT INTO animals (
-      name, species, sex, status, status_notes, birth_date, current_height_in, notes, created_at, updated_at
-    ) VALUES (
-      @name, @species, @sex, @status, @status_notes, @birth_date, @current_height_in, @notes, @created_at, @updated_at
-    )
-  `)
-  const linkDam = db.prepare(`
-    UPDATE animals
-    SET dam_animal_id = @dam_id, dam_name = @dam_name
-    WHERE id = @id
-  `)
-
   const run = db.transaction(() => {
-    const ids = new Map<string, number>()
-    for (const animal of SEED_ANIMALS) {
-      const result = insert.run({
-        name: animal.name,
-        species: animal.species,
-        sex: animal.sex,
-        status: animal.status,
-        status_notes: animal.statusNotes ?? null,
-        birth_date: animal.birthDate ?? null,
-        current_height_in: animal.currentHeight ?? null,
-        notes: animal.notes ?? null,
-        created_at: now,
-        updated_at: now,
-      })
-      ids.set(animal.name.toLowerCase(), Number(result.lastInsertRowid))
-    }
-    for (const animal of SEED_ANIMALS) {
-      if (!animal.damName) continue
-      const damId = ids.get(animal.damName.toLowerCase())
-      const id = ids.get(animal.name.toLowerCase())
-      if (!damId || !id) continue
-      linkDam.run({ dam_id: damId, dam_name: animal.damName, id })
-    }
-    const nessie = ids.get("nessie")
-    if (nessie) {
-      db.prepare(`
-        INSERT INTO breedings (animal_id, bred_on, sire_name, notes, outcome)
-        VALUES (?, NULL, 'charis', ?, 'gave birth')
-      `).run(
-        nessie,
-        "Charolais. Bred through the fence. No breeding date was written down, so no due date is estimated.",
-      )
-    }
-    const log = db.prepare("INSERT INTO import_log (kind, detail) VALUES (?, ?)")
-    for (const entry of SEED_LOG) log.run(entry.kind, entry.detail)
-    db.prepare("INSERT INTO meta (key, value) VALUES ('seeded', 'request-text')").run()
+    seedFromNotebook(db)
   })
   run()
 }

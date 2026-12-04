@@ -44,7 +44,7 @@ export default function DashboardPage() {
 
       {partial ? (
         <Link href="/notebook" className="rounded-xl bg-accent px-4 py-3 text-sm leading-relaxed text-accent-foreground">
-          The yearly calving pages were not in the file that came with this book. Nine animals are here from the names in the note. Read every merge and blank before you trust a missing calf.
+          The calving notebook is loaded. Open notebook notes for every merge, spelling, and blank year.
         </Link>
       ) : null}
 

@@ -1,5 +1,3 @@
-import type { Sex, Species, Status } from "./types"
-
 /**
  * Names that the request treats as the same cow.
  * Keys are lowercase. The value is the name stored in the book.
@@ -21,174 +19,86 @@ export function canonicalName(raw: string): { name: string; aliasFrom?: string }
   return { name: mapped, aliasFrom: trimmed }
 }
 
-export type SeedAnimal = {
-  name: string
-  species: Species
-  sex: Sex
-  status: Status
-  statusNotes?: string
-  birthDate?: string
-  currentHeight?: number
-  damName?: string
-  notes?: string
+export function titleCaseName(raw: string): string {
+  return raw
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ")
 }
 
-/**
- * Only facts stated in the request. Yearly calving rows were not available as a file,
- * so they are not filled in here.
- */
-export const SEED_ANIMALS: SeedAnimal[] = [
-  {
-    name: "Melody",
-    species: "cattle",
-    sex: "female",
-    status: "active",
-    currentHeight: 42,
-  },
-  {
-    name: "Rainy",
-    species: "cattle",
-    sex: "female",
-    status: "active",
-    currentHeight: 50,
-    notes:
-      "Named as a calf who later became a parent. Dam, sire, birth date, and birth height were not in the text available here.",
-  },
-  {
-    name: "Sugar",
-    species: "cattle",
-    sex: "female",
-    status: "active",
-    currentHeight: 43,
-  },
-  {
-    name: "Cocoa Puff",
-    species: "cattle",
-    sex: "female",
-    status: "active",
-    currentHeight: 44,
-    notes: "Also written as cocoa and coco. Treated as one cow.",
-  },
-  {
-    name: "Cinnamon Cocoa Puff",
-    species: "cattle",
-    sex: "female",
-    status: "deceased",
-    statusNotes: "Passed in 2022 (written as 'passed in 22'). No month or day.",
-    currentHeight: 42,
-    notes: "Also written as cinnamon. Treated as the same cow.",
-  },
-  {
-    name: "Teddy",
-    species: "cattle",
-    sex: "unknown",
-    status: "active",
-    birthDate: "2021-09-19",
-    damName: "Sugar",
-    notes:
-      "2021 row: dam Sugar, calf Teddy, birth date September 19, 2021. Birth height and sire were not in the text available here. Later became a parent; those offspring are not named in that text.",
-  },
-  {
-    name: "Tommy",
-    species: "cattle",
-    sex: "unknown",
-    status: "active",
-    notes:
-      "Named as a calf who later became a parent. Dam, sire, birth date, birth height, and sex were not in the text available here.",
-  },
-  {
-    name: "Rocky",
-    species: "cattle",
-    sex: "unknown",
-    status: "active",
-    notes:
-      "Named as a calf who later became a parent. Dam, sire, birth date, birth height, and sex were not in the text available here.",
-  },
-  {
-    name: "Nessie",
-    species: "cattle",
-    sex: "female",
-    status: "deceased",
-    statusNotes: "Put down in 2023, shortly after giving birth. No month or day.",
-    notes:
-      "Bred through the fence to a Charolais recorded as charis. The calf's name, birth date, and birth height were not in the text available here, so the calf is not in the book.",
-  },
-]
+/** Alias spellings collapse to one cow. Everything else keeps its spelling, with a capital letter. */
+export function herdName(raw: string): { name: string; aliasFrom?: string } {
+  const canon = canonicalName(raw)
+  const key = raw.trim().replace(/\s+/g, " ").toLowerCase()
+  if (NAME_ALIASES[key]) return canon
+  return { name: titleCaseName(canon.name) }
+}
 
-export const SEED_LOG: { kind: "source" | "merge" | "interpretation" | "unclear"; detail: string }[] = [
+export const NOTEBOOK_LOG: { kind: "source" | "merge" | "interpretation" | "unclear"; detail: string }[] = [
   {
     kind: "source",
     detail:
-      "The calving notebook files named in the request (cow-records.pdf and the pdftotext file cow-records.txt) were not on disk at /agent/uploads/cow-records_39da.pdf or /agent/uploads/cow-records_a78a.txt. Yearly rows were not copied, and no dam, calf, sire, date, or height was guessed to fill that gap. Nine animals were created from names in the request itself: Melody, Rainy, Sugar, Cocoa Puff, Cinnamon Cocoa Puff, Teddy, Tommy, Rocky, and Nessie.",
+      "Loaded from the calving notebook text (pdftotext -layout). Every named calf is a cattle animal. A dash year is a note on the dam, not an animal. Nessie’s 2023 line does not name a calf, so no calf was added for it.",
   },
   {
     kind: "merge",
     detail:
-      "Cocoa, Cocoa Puff, and Coco are one cow, stored as Cocoa Puff. That is the hypothesis in the request. No yearly row was available to show a second spelling actually occurring, so no second animal was created. The current height 44 in is stored on Cocoa Puff.",
+      "coco, cocoa, and cocoa puff are one cow, Cocoa Puff. Current height 44 in. She is the dam of Ferdanind, Hercules, Red, Roxy, and Ron.",
   },
   {
     kind: "merge",
     detail:
-      "Cinnamon is Cinnamon Cocoa Puff, the cow who passed in 2022. One animal, status deceased. The current height 42 in is stored on her. No separate Cinnamon was created.",
+      "cinnamon is Cinnamon Cocoa Puff. Current height 42 in. The height line says 'passed in 22', read as died in 2022 with no month or day. She is Rocky’s dam (June 30, 2022), so she was alive at least that day. The death date itself is not written.",
   },
   {
     kind: "interpretation",
     detail:
-      "The height list was written in lowercase (melody, rainy, sugar, cocoa puff, cinnamon cocoa puff). Those names are stored as Melody, Rainy, Sugar, Cocoa Puff, and Cinnamon Cocoa Puff.",
+      "The notebook is lowercase. Names are stored with a capital letter and the same spelling. Ferdanind and Hermonie were not corrected to Ferdinand or Hermione. Red is the calf’s name, because that word is in the calf column.",
   },
   {
     kind: "interpretation",
     detail:
-      "Melody 42 in, Rainy 50 in, Sugar 43 in, Cocoa Puff 44 in, and Cinnamon Cocoa Puff 42 in are current heights, not birth heights. Birth height is empty for all of them.",
+      "The block under 2026 (melody 42 in, rainy 50 in, sugar 43 in, cocoa puff 44 in, cinnamon cocoa puff 42 in) is current height, not birth height.",
   },
   {
     kind: "interpretation",
     detail:
-      "Those five are recorded as female because the list is titled current cow heights. If cow was being used loosely for the whole herd, the sex could be wrong.",
+      "Rainy the 2023 calf (dam Sugar, sire Teddy, June 11, 2023, 21 in at birth) is the same Rainy who is a 2026 dam and whose current height is 50 in.",
   },
   {
     kind: "interpretation",
     detail:
-      "Sugar is female because she is the dam of Teddy. The 2021 Sugar/Teddy row is dated September 19, 2021, as specified. Teddy's sex, breed, birth height, sire, and color are not recorded.",
+      "The heading 21-2022 is a section covering 2021 and 2022, not an animal. 'sept, 19, 2021' is September 19, 2021. That row has no birth height. 'June 3,2022' is June 3, 2022. 'June 30 2022' is June 30, 2022. 'May 29,2025' is May 29, 2025, and that row has no birth height.",
   },
   {
     kind: "interpretation",
     detail:
-      "Rainy, Tommy, Teddy, and Rocky are recorded as cattle because they are named as calves from the cow notebook who later became parents. Their own offspring are not named in the request, so none were added. Tommy, Teddy, and Rocky have sex unknown. A masculine name was not treated as a sex.",
+      "A dam is female: Sugar, Melody, Cocoa Puff, Cinnamon Cocoa Puff, Rainy, and Nessie. A sire who is also a calf in this book is male and linked: Teddy, Tommy, and Rocky. Other calves stay sex unknown. A masculine name was not treated as a sex.",
   },
   {
     kind: "interpretation",
     detail:
-      "Nessie is female because she gave birth. Status is deceased. She was bred through the fence to a Charolais named charis. Charis is an outside sire (free text on a breeding with no date), not a herd animal. Her calf was not created. Outcome on that breeding is 'gave birth'. No due date is calculated.",
+      "Rocking Robins, Jackman, and Charis are outside sires (typed names), not herd animals. Rocking Robins sired Teddy and Nessie. Jackman sired Ferdanind and Rocky. Charis is the bull in Nessie’s 2023 line.",
   },
   {
     kind: "interpretation",
     detail:
-      "Everyone except Cinnamon Cocoa Puff and Nessie is marked active. The request does not say they were sold or died. Cinnamon Cocoa Puff died in 2022 and Nessie was put down in 2023. Neither date has a month or day, so the status date is empty and the year is in the status note.",
+      "Nessie’s 2023 line is the sentence 'got bred through the fence to a charis and had to put her down shortly after she gave birth.' She is deceased. No month or day. The breeding has no date, sire text Charis, outcome 'gave birth', and no due date. An earlier description of this notebook calls charis a Charolais. This pdftotext line does not spell Charolais, so breed is not stored.",
   },
   {
     kind: "interpretation",
     detail:
-      "Rocking Robins and Jackman are examples of outside bulls you can type in. They are not in the book, because the request does not tie them to a cow or a year.",
+      "Sugar, Melody, and Cocoa Puff have no birth row. They are the dams at the start of the book. Everyone not marked dead is active.",
+  },
+  {
+    kind: "interpretation",
+    detail:
+      "Dash years, stored as notes: Melody had no calf in 2023 (the sire column was also a dash). Sugar had no calf in 2025. Melody had no calf in 2025.",
   },
   {
     kind: "unclear",
     detail:
-      "A2 status and polled status are blank, not Untested. Untested would mean a test was considered. The text does not say either way.",
-  },
-  {
-    kind: "unclear",
-    detail:
-      "The no-vaccines flag is off. An empty vaccine list is not the same as a decision that the animal received none.",
-  },
-  {
-    kind: "unclear",
-    detail:
-      "Rows with a dash, meaning no calf that year, were not copied, because the yearly pages were not in the missing file. Pasting a notebook later treats a calf of '-' as a note on the dam, not as an animal.",
-  },
-  {
-    kind: "interpretation",
-    detail:
-      "Heat cycles start at cattle 21 days, sheep 17, goats 21, pigs 21, and horses 21, as specified. Gestation, hoof interval, and halter-start age are app defaults you can change: cattle 283 / 180 / 60 days, sheep 147 / 120 / 30, goats 150 / 90 / 30, pigs 114 / 180 / 21, horses 340 / 42 / 14. They are not from the notebook. Halter status starts at Not started because training was not in the text. Teddy is the only seeded animal with a birth date, so he is the only one with a computed halter date, and that date is in the past.",
+      "A2, polled, tag, breed, color, and the no-vaccines flag are blank. The notebook does not say. Halter training is Not started because it is not in the notebook. Cycle, gestation, hoof interval, and halter age are the app defaults, not notebook facts.",
   },
 ]
