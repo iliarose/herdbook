@@ -23,6 +23,9 @@ export type Animal = {
   species: Species
   sex: Sex
   breed: string | null
+  registered: number | null
+  association: string | null
+  registration_number: string | null
   birth_date: string | null
   birth_height_in: number | null
   birth_weight: string | null

@@ -7,6 +7,7 @@ import { parseCalvingLayout } from "./calving-layout"
 import { addDays, parseLooseDate } from "./dates"
 import { buildAgenda } from "./due"
 import { parseNotebook } from "./notebook"
+import { ASSOCIATIONS, BREEDS, associationsFor } from "./breeds"
 import { canonicalName } from "./seed-data"
 import type { Animal, Breeding, Heat, SpeciesSetting } from "./types"
 
@@ -120,6 +121,18 @@ test("next heat and closed breeding", () => {
   assert.equal(due[0].date, addDays("2026-02-01", 283))
   const halter = [...agenda.overdue, ...agenda.upcoming].find((item) => item.kind === "halter")
   assert.equal(halter?.date, "2026-03-02")
+})
+
+test("breed and registry lists include Mini Jersey", () => {
+  assert.ok(BREEDS.cattle.includes("Mini Jersey"))
+  assert.ok(BREEDS.cattle.includes("Jersey"))
+  assert.ok(BREEDS.sheep.length > 0 && BREEDS.goat.length > 0 && BREEDS.pig.length > 0 && BREEDS.horse.length > 0)
+  const mini = associationsFor("cattle", "Mini Jersey")
+  assert.match(mini[0], /American Miniature Jersey Association/)
+  assert.ok(mini.some((name) => name.includes("Purebred Mini Jersey Society")))
+  assert.ok(mini.some((name) => name.includes("Miniature Jersey Herd Book")))
+  assert.ok(mini.some((name) => name.includes("IMCBR")))
+  assert.ok(ASSOCIATIONS.sheep.length > 0)
 })
 
 test("calving layout keeps every named calf and no dash calf", () => {
@@ -298,6 +311,9 @@ function fakeAnimal(overrides: Partial<Animal> & Pick<Animal, "id" | "sex" | "bi
     status_notes: null,
     buyer: null,
     sale_price: null,
+    registered: null,
+    association: null,
+    registration_number: null,
     a2_status: null,
     polled_status: null,
     no_vaccines: 0,

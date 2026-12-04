@@ -22,7 +22,8 @@ npm test
 ## What you can do
 
 - Herd list with search and filters for species and status.
-- Each animal: name, tag, species, sex, breed, birth date, birth height in inches, another birth size, color, current height, status (active, sold, deceased with date and note).
+- Each animal: name, tag, species, sex, breed (a list for that species, or Other), birth date, birth height in inches, another birth size, color, current height, status (active, sold, deceased with date and note). Cattle breeds include Mini Jersey.
+- Registration: yes, no, or not recorded; an association list for the species (Other if it is not listed); and a registration number. Mini Jersey associations include AMJA, the Purebred Mini Jersey Society, the Miniature Jersey Herd Book & Registry, and IMCBR. Filter the herd by breed and registration. CSV import and export include these fields.
 - Parents use the species’ own words: sire/dam, ram/ewe, billy/nanny, stallion/mare, boar/sow. Pick someone in the herd, or type a name that isn’t (an outside bull).
 - Cattle only: A2 status and polled status. Blank means not recorded. Untested is a separate choice.
 - Logs for medicines (with an optional withdrawal date), vaccines, heats, breedings, and hoof trims.

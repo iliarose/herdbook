@@ -10,18 +10,22 @@ import type { Animal } from "@/lib/types"
 export default async function HerdPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; species?: string; status?: string }>
+  searchParams: Promise<{ q?: string; species?: string; status?: string; breed?: string; registered?: string }>
 }) {
   const params = await searchParams
   const q = (params.q ?? "").trim().toLowerCase()
   const species = params.species && isSpecies(params.species) ? params.species : null
   const status = params.status === "all" ? null : params.status && isStatus(params.status) ? params.status : "active"
+  const breed = params.breed?.trim() || null
+  const registered = params.registered === "yes" ? 1 : params.registered === "no" ? 0 : null
   const all = listAnimals()
   const animals = all.filter((animal) => {
     if (species && animal.species !== species) return false
     if (status && animal.status !== status) return false
+    if (breed && animal.breed !== breed) return false
+    if (registered !== null && animal.registered !== registered) return false
     if (!q) return true
-    const haystack = [animal.name, animal.tag, animal.breed, animal.color_notes, animal.notes, animal.sire_name, animal.dam_name, animal.buyer]
+    const haystack = [animal.name, animal.tag, animal.breed, animal.association, animal.registration_number, animal.color_notes, animal.notes, animal.sire_name, animal.dam_name, animal.buyer]
       .filter(Boolean)
       .join(" ")
       .toLowerCase()

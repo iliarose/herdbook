@@ -119,6 +119,9 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
     species: speciesRaw,
     sex: sexRaw,
     breed: text(form, "breed"),
+    registered: text(form, "registered") === "1" ? 1 : text(form, "registered") === "0" ? 0 : null,
+    association: text(form, "association"),
+    registration_number: text(form, "registration_number"),
     birth_date: birth.value,
     birth_height_in: height.value,
     birth_weight: text(form, "birth_weight"),
@@ -147,6 +150,7 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
     db.prepare(`
       UPDATE animals SET
         name=@name, tag=@tag, species=@species, sex=@sex, breed=@breed,
+        registered=@registered, association=@association, registration_number=@registration_number,
         birth_date=@birth_date, birth_height_in=@birth_height_in, birth_weight=@birth_weight,
         color_notes=@color_notes, status=@status, status_date=@status_date, status_notes=@status_notes,
         buyer=@buyer, sale_price=@sale_price,
@@ -159,12 +163,14 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   } else {
     const result = db.prepare(`
       INSERT INTO animals (
-        name, tag, species, sex, breed, birth_date, birth_height_in, birth_weight, color_notes,
+        name, tag, species, sex, breed, registered, association, registration_number,
+        birth_date, birth_height_in, birth_weight, color_notes,
         status, status_date, status_notes, buyer, sale_price, a2_status, polled_status, no_vaccines,
         sire_animal_id, sire_name, dam_animal_id, dam_name, current_height_in, notes,
         halter_status, halter_age_days, created_at, updated_at
       ) VALUES (
-        @name, @tag, @species, @sex, @breed, @birth_date, @birth_height_in, @birth_weight, @color_notes,
+        @name, @tag, @species, @sex, @breed, @registered, @association, @registration_number,
+        @birth_date, @birth_height_in, @birth_weight, @color_notes,
         @status, @status_date, @status_notes, @buyer, @sale_price, @a2_status, @polled_status, @no_vaccines,
         @sire_animal_id, @sire_name, @dam_animal_id, @dam_name, @current_height_in, @notes,
         @halter_status, @halter_age_days, @created_at, @updated_at

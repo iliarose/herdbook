@@ -24,6 +24,9 @@ const ANIMAL_COLUMNS = [
   "tag",
   "sex",
   "breed",
+  "registered",
+  "association",
+  "registration_number",
   "birth_date",
   "birth_height_in",
   "birth_weight",
@@ -107,6 +110,9 @@ export function exportHerdCsv(): string {
     tag: animal.tag,
     sex: animal.sex,
     breed: animal.breed,
+    registered: animal.registered,
+    association: animal.association,
+    registration_number: animal.registration_number,
     birth_date: animal.birth_date,
     birth_height_in: animal.birth_height_in,
     birth_weight: animal.birth_weight,
@@ -281,6 +287,9 @@ export function importHerdCsv(text: string): ImportResult {
         species,
         sex,
         breed: blank(row.breed),
+        registered: boolish(row.registered),
+        association: blank(row.association),
+        registration_number: blank(row.registration_number),
         birth_date: birthDate && isIsoDate(birthDate) ? birthDate : null,
         birth_height_in: numOrNull(row.birth_height_in),
         birth_weight: blank(row.birth_weight),
@@ -304,7 +313,8 @@ export function importHerdCsv(text: string): ImportResult {
       if (matches.length === 1) {
         db.prepare(`
           UPDATE animals SET
-            name=@name, tag=@tag, sex=@sex, breed=@breed, birth_date=@birth_date,
+            name=@name, tag=@tag, sex=@sex, breed=@breed, registered=@registered,
+            association=@association, registration_number=@registration_number, birth_date=@birth_date,
             birth_height_in=@birth_height_in, birth_weight=@birth_weight, color_notes=@color_notes,
             status=@status, status_date=@status_date, status_notes=@status_notes,
             buyer=@buyer, sale_price=@sale_price,
@@ -318,12 +328,14 @@ export function importHerdCsv(text: string): ImportResult {
       } else {
         db.prepare(`
           INSERT INTO animals (
-            name, tag, species, sex, breed, birth_date, birth_height_in, birth_weight, color_notes,
+            name, tag, species, sex, breed, registered, association, registration_number,
+            birth_date, birth_height_in, birth_weight, color_notes,
             status, status_date, status_notes, buyer, sale_price, a2_status, polled_status, no_vaccines,
             sire_name, dam_name, current_height_in, notes, halter_status, halter_age_days,
             created_at, updated_at
           ) VALUES (
-            @name, @tag, @species, @sex, @breed, @birth_date, @birth_height_in, @birth_weight, @color_notes,
+            @name, @tag, @species, @sex, @breed, @registered, @association, @registration_number,
+            @birth_date, @birth_height_in, @birth_weight, @color_notes,
             @status, @status_date, @status_notes, @buyer, @sale_price, @a2_status, @polled_status, @no_vaccines,
             @sire_name, @dam_name, @current_height_in, @notes, @halter_status, @halter_age_days,
             @created_at, @updated_at

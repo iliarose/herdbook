@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Choice } from "@/components/choice"
 import { FormBox } from "@/components/form-box"
 import { saveAnimal } from "@/lib/actions"
+import { ASSOCIATIONS, BREEDS, associationsFor } from "@/lib/breeds"
 import { PARENT_LABELS, SPECIES_LABEL, halterLabel, polledLabel, sexLabel, speciesLabel, statusLabel } from "@/lib/species"
 import type { A2Status, Animal, HalterStatus, PolledStatus, Sex, Species, Status } from "@/lib/types"
 
@@ -57,7 +58,34 @@ export function AnimalForm({
   const [damId, setDamId] = useState(animal?.dam_animal_id ? String(animal.dam_animal_id) : "none")
   const [noVaccines, setNoVaccines] = useState(animal?.no_vaccines === 1)
   const [showAll, setShowAll] = useState(false)
+  const breedList = BREEDS[species]
+  const startingBreed = animal?.breed ?? ""
+  const [breedPick, setBreedPick] = useState(startingBreed && breedList.includes(startingBreed) ? startingBreed : startingBreed ? "other" : "none")
+  const [breedOther, setBreedOther] = useState(startingBreed && !breedList.includes(startingBreed) ? startingBreed : "")
+  const breedValue = breedPick === "other" ? breedOther : breedPick === "none" ? "" : breedPick
+  const associationList = associationsFor(species, breedValue || null)
+  const startingAssociation = animal?.association ?? ""
+  const [associationPick, setAssociationPick] = useState(
+    startingAssociation && ASSOCIATIONS[animal?.species ?? "cattle"].includes(startingAssociation) ? startingAssociation : startingAssociation ? "other" : "none",
+  )
+  const [associationOther, setAssociationOther] = useState(
+    startingAssociation && !ASSOCIATIONS[animal?.species ?? "cattle"].includes(startingAssociation) ? startingAssociation : "",
+  )
+  const associationValue = associationPick === "other" ? associationOther : associationPick === "none" ? "" : associationPick
+  const [registered, setRegistered] = useState(animal?.registered === 1 ? "1" : animal?.registered === 0 ? "0" : "blank")
   const labels = PARENT_LABELS[species]
+
+  function changeSpecies(next: Species) {
+    setSpecies(next)
+    if (breedPick !== "other" && breedPick !== "none" && !BREEDS[next].includes(breedPick)) {
+      setBreedOther(breedPick)
+      setBreedPick("other")
+    }
+    if (associationPick !== "other" && associationPick !== "none" && !ASSOCIATIONS[next].includes(associationPick)) {
+      setAssociationOther(associationPick)
+      setAssociationPick("other")
+    }
+  }
 
   const optionsFor = useMemo(() => {
     return (selected: string) => {
@@ -88,7 +116,7 @@ export function AnimalForm({
         <Input className={field} name="tag" defaultValue={animal?.tag ?? ""} />
       </Field>
       <Field label="Species">
-        <Choice name="species" value={species} onValueChange={(value) => setSpecies(value as Species)} options={speciesOptions} />
+        <Choice name="species" value={species} onValueChange={(value) => changeSpecies(value as Species)} options={speciesOptions} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Sex">
@@ -118,8 +146,57 @@ export function AnimalForm({
           ) : null}
         </>
       ) : null}
-      <Field label="Breed">
-        <Input className={field} name="breed" defaultValue={animal?.breed ?? ""} />
+      <input type="hidden" name="breed" value={breedValue} />
+      <input type="hidden" name="association" value={associationValue} />
+      <input type="hidden" name="registered" value={registered === "blank" ? "" : registered} />
+      <Field label="Breed" hint={breedValue === "Mini Jersey" ? "Mini Jersey associations are listed first under Association." : undefined}>
+        <Choice
+          name="breed_pick"
+          value={breedPick}
+          onValueChange={setBreedPick}
+          options={[
+            { value: "none", label: "Not recorded" },
+            ...breedList.map((item) => ({ value: item, label: item })),
+            { value: "other", label: "Other" },
+          ]}
+        />
+      </Field>
+      {breedPick === "other" ? (
+        <Field label="Breed name">
+          <Input className={field} value={breedOther} onChange={(event) => setBreedOther(event.target.value)} placeholder="Type the breed" />
+        </Field>
+      ) : null}
+      <Field label="Registered">
+        <Choice
+          name="registered_pick"
+          value={registered}
+          onValueChange={setRegistered}
+          options={[
+            { value: "blank", label: "Not recorded" },
+            { value: "1", label: "Yes" },
+            { value: "0", label: "No" },
+          ]}
+        />
+      </Field>
+      <Field label="Association">
+        <Choice
+          name="association_pick"
+          value={associationList.includes(associationPick) ? associationPick : associationPick}
+          onValueChange={setAssociationPick}
+          options={[
+            { value: "none", label: "Not recorded" },
+            ...associationList.map((item) => ({ value: item, label: item })),
+            { value: "other", label: "Other" },
+          ]}
+        />
+      </Field>
+      {associationPick === "other" ? (
+        <Field label="Association name">
+          <Input className={field} value={associationOther} onChange={(event) => setAssociationOther(event.target.value)} placeholder="Type the association" />
+        </Field>
+      ) : null}
+      <Field label="Registration number">
+        <Input className={field} name="registration_number" defaultValue={animal?.registration_number ?? ""} />
       </Field>
       <Field label="Birth date">
         <Input className={field} type="date" name="birth_date" defaultValue={animal?.birth_date ?? ""} />
