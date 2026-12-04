@@ -1,7 +1,9 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { AnimalRecords } from "@/components/animal-records"
+import { SalePanel } from "@/components/sale-panel"
 import {
+  halterEnabled,
   getAnimal,
   listAnimals,
   listBreedings,
@@ -39,6 +41,7 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
     treatments,
     settings: listSettings(),
     today,
+    halterEnabled: halterEnabled() && animal.sex === "female",
   })
   const forecast = [...agenda.overdue, ...agenda.upcoming]
   const labels = PARENT_LABELS[animal.species]
@@ -78,8 +81,18 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         <Fact label="Birth size" value={animal.birth_weight || "Not recorded"} />
         <Fact label="Current height" value={animal.current_height_in !== null ? `${animal.current_height_in} in` : "Not recorded"} />
         <Fact label="Color" value={animal.color_notes || "Not recorded"} />
-        <Fact label="Halter" value={halterLabel(animal.halter_status)} />
+        {halterEnabled() && animal.sex === "female" ? <Fact label="Halter" value={halterLabel(animal.halter_status)} /> : null}
       </dl>
+
+      <SalePanel
+        id={animal.id}
+        name={animal.name}
+        status={animal.status}
+        statusDate={animal.status_date}
+        buyer={animal.buyer}
+        price={animal.sale_price}
+        notes={animal.status_notes}
+      />
 
       {forecast.length ? (
         <ul className="grid gap-2">

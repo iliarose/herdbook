@@ -88,7 +88,31 @@ test("next heat and closed breeding", () => {
     treatments: [],
     settings,
     today: "2026-01-10",
+    halterEnabled: true,
   })
+  const hidden = buildAgenda({
+    animals: [{ ...animal, sex: "male" }, { ...animal, id: 2, sex: "unknown" }],
+    heats,
+    breedings,
+    hooves: [],
+    treatments: [],
+    settings,
+    today: "2026-01-10",
+    halterEnabled: true,
+  })
+  assert.equal([...hidden.overdue, ...hidden.upcoming].some((item) => item.kind === "halter"), false)
+  assert.equal(hidden.undated.some((item) => item.title.includes("Halter")), false)
+  const off = buildAgenda({
+    animals: [animal],
+    heats,
+    breedings,
+    hooves: [],
+    treatments: [],
+    settings,
+    today: "2026-01-10",
+    halterEnabled: false,
+  })
+  assert.equal([...off.overdue, ...off.upcoming].some((item) => item.kind === "halter"), false)
   const heat = agenda.upcoming.find((item) => item.kind === "heat")
   assert.equal(heat?.date, "2026-01-22")
   const due = [...agenda.overdue, ...agenda.upcoming].filter((item) => item.kind === "due")
@@ -272,6 +296,8 @@ function fakeAnimal(overrides: Partial<Animal> & Pick<Animal, "id" | "sex" | "bi
     status: "active",
     status_date: null,
     status_notes: null,
+    buyer: null,
+    sale_price: null,
     a2_status: null,
     polled_status: null,
     no_vaccines: 0,

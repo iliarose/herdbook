@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { listAnimals, listBreedings, listHeats, listHooves, listImportLog, listSettings, listTreatments } from "@/lib/db"
+import { halterEnabled, listAnimals, listBreedings, listHeats, listHooves, listImportLog, listSettings, listTreatments } from "@/lib/db"
 import { buildAgenda } from "@/lib/due"
 import { formatDate, relativeDay, todayISO } from "@/lib/dates"
 import { SPECIES_LABEL, SPECIES_TONE, speciesLabel } from "@/lib/species"
@@ -25,6 +25,7 @@ export default function DashboardPage() {
     treatments: listTreatments(),
     settings: listSettings(),
     today,
+    halterEnabled: halterEnabled(),
   })
   const partial = listImportLog().some((entry) => entry.kind === "source")
   const soon = agenda.upcoming.filter((item) => item.days <= 30)

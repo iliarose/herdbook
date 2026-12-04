@@ -30,8 +30,9 @@ npm test
 - Next heat uses the cycle saved on the latest heat. Defaults are cattle 21 days, sheep 17, goats 21, pigs 21, horses 21. Change them under Defaults.
 - Due dates use the gestation saved on the breeding. Starting defaults: cattle 283, sheep 147, goats 150, pigs 114, horses 340. Those are not from the calving notebook.
 - Hoof “next due” is the last trim plus the interval saved on that trim. Starting defaults: cattle 180, sheep 120, goats 90, pigs 180, horses 42.
-- Halter training status is not started, in progress, or done. The start date is the birth date plus a target age (per animal, or the species default: cattle 60 days, sheep 30, goats 30, pigs 21, horses 14).
-- The home page lists overdue and upcoming heats, due dates, hoof trims, halter starts, and medicine withdrawals.
+- Halter training is off until you turn it on under Defaults. It then applies only to females: status not started, in progress, or done, and a start date from birth plus a target age (per animal, or the species default: cattle 60 days, sheep 30, goats 30, pigs 21, horses 14). Males and unknown sex are not tracked. CSV export still includes the halter columns.
+- Mark an animal sold from her page, with a sale date and optional buyer, price, and notes. Sold animals stay in the pedigree and history, leave the active herd and the reminders, and can be brought back with Undo sale. The herd list defaults to active animals; use the Sold filter to see them.
+- The home page lists overdue and upcoming heats, due dates, hoof trims, medicine withdrawals, and — when halter training is on — halter starts for females.
 - Each animal page lists offspring and the full history.
 - CSV export and import, plus a paste box for a yearly calving page. A calf of `-` becomes a note that there was no calf that year, not an animal.
 

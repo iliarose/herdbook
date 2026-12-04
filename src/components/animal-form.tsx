@@ -41,9 +41,11 @@ const polledOptions = [
 export function AnimalForm({
   animal,
   herd,
+  halterEnabled = false,
 }: {
   animal?: Animal
   herd: Animal[]
+  halterEnabled?: boolean
 }) {
   const [species, setSpecies] = useState<Species>(animal?.species ?? "cattle")
   const [sex, setSex] = useState<Sex>(animal?.sex ?? "unknown")
@@ -104,6 +106,16 @@ export function AnimalForm({
           <Field label="Status note">
             <Textarea name="status_notes" defaultValue={animal?.status_notes ?? ""} rows={2} />
           </Field>
+          {status === "sold" ? (
+            <>
+              <Field label="Buyer">
+                <Input className={field} name="buyer" defaultValue={animal?.buyer ?? ""} placeholder="Optional" />
+              </Field>
+              <Field label="Price">
+                <Input className={field} name="sale_price" defaultValue={animal?.sale_price ?? ""} placeholder="Optional" />
+              </Field>
+            </>
+          ) : null}
         </>
       ) : null}
       <Field label="Breed">
@@ -164,12 +176,16 @@ export function AnimalForm({
         </div>
       ) : null}
 
-      <Field label="Halter training">
-        <Choice name="halter_status" value={halter} onValueChange={(value) => setHalter(value as HalterStatus)} options={halterOptions} />
-      </Field>
-      <Field label="Start halter training at this age (days)" hint="Leave blank to use the species default from Defaults.">
-        <Input className={field} name="halter_age_days" inputMode="numeric" defaultValue={animal?.halter_age_days ?? ""} />
-      </Field>
+      {halterEnabled && sex === "female" ? (
+        <>
+          <Field label="Halter training">
+            <Choice name="halter_status" value={halter} onValueChange={(value) => setHalter(value as HalterStatus)} options={halterOptions} />
+          </Field>
+          <Field label="Start halter training at this age (days)" hint="Leave blank to use the species default from Defaults. Males and unknown sex are not tracked.">
+            <Input className={field} name="halter_age_days" inputMode="numeric" defaultValue={animal?.halter_age_days ?? ""} />
+          </Field>
+        </>
+      ) : null}
       <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={noVaccines} onCheckedChange={(checked) => setNoVaccines(checked === true)} />
         No vaccines — this is a recorded decision, not just an empty list

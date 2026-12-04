@@ -11,7 +11,7 @@ export function HerdFilters() {
   const params = useSearchParams()
   const q = params.get("q") ?? ""
   const species = params.get("species") ?? "all"
-  const status = params.get("status") ?? "all"
+  const status = params.get("status") ?? "active"
 
   function push(next: { q?: string; species?: string; status?: string }) {
     const search = new URLSearchParams(params.toString())
@@ -22,7 +22,7 @@ export function HerdFilters() {
     else search.delete("q")
     if (speciesValue && speciesValue !== "all") search.set("species", speciesValue)
     else search.delete("species")
-    if (statusValue && statusValue !== "all") search.set("status", statusValue)
+    if (statusValue && statusValue !== "active") search.set("status", statusValue)
     else search.delete("status")
     const qs = search.toString()
     router.push(qs ? `/animals?${qs}` : "/animals")
