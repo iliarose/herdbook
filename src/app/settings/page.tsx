@@ -1,5 +1,7 @@
 import { SettingsForm } from "@/components/settings-form"
+import { WebsiteSettings } from "@/components/website-settings"
 import { halterEnabled, listSettings } from "@/lib/db"
+import { websiteSettings } from "@/lib/mmf-sync"
 
 export default function SettingsPage() {
   return (
@@ -11,6 +13,7 @@ export default function SettingsPage() {
         </p>
       </div>
       <SettingsForm settings={listSettings()} halterOn={halterEnabled()} />
+      <WebsiteSettings {...websiteSettings()} />
       <p className="text-sm text-muted-foreground">
         Pigs often don’t need trims — lengthen that interval or ignore the reminder. Horse hooves here start at 42 days, about a six-week farrier visit. Cattle gestation starts at 283 days.
       </p>

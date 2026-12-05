@@ -196,8 +196,18 @@ export async function markSold(form: FormData): Promise<ActionResult> {
       WHERE id = ?
     `)
     .run(sold.value, text(form, "buyer"), text(form, "sale_price"), text(form, "status_notes"), nowStamp(), id)
+  let websiteNote = ""
+  try {
+    const { syncSoldStatus } = await import("./mmf-sync")
+    const problem = await syncSoldStatus(id, "sold")
+    if (problem) websiteNote = ` Saved as sold. The website was not updated: ${problem} Retry from this animal’s website section.`
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Website request failed"
+    getDb().prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    websiteNote = ` Saved as sold. The website was not updated: ${message} Retry from this animal’s website section.`
+  }
   refresh()
-  return { ok: true }
+  return { ok: true, message: websiteNote || undefined }
 }
 
 export async function undoSale(form: FormData): Promise<ActionResult> {
@@ -212,8 +222,20 @@ export async function undoSale(form: FormData): Promise<ActionResult> {
       WHERE id = ?
     `)
     .run(nowStamp(), id)
+  let websiteNote = ""
+  try {
+    const animal = getAnimal(id)
+    const previous = animal ? (getDb().prepare("SELECT website_status_before_sale AS status FROM animals WHERE id = ?").get(id) as { status: string | null }) : null
+    const { syncSoldStatus } = await import("./mmf-sync")
+    const problem = await syncSoldStatus(id, previous?.status || "herd")
+    if (problem) websiteNote = ` Returned to the herd. The website was not updated: ${problem} Retry from this animal’s website section.`
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Website request failed"
+    getDb().prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    websiteNote = ` Returned to the herd. The website was not updated: ${message} Retry from this animal’s website section.`
+  }
   refresh()
-  return { ok: true }
+  return { ok: true, message: websiteNote || undefined }
 }
 
 export async function deleteAnimal(form: FormData): Promise<ActionResult> {

@@ -166,7 +166,78 @@ function migrate(db: Database.Database) {
   if (!names.has("registered")) db.exec("ALTER TABLE animals ADD COLUMN registered INTEGER")
   if (!names.has("association")) db.exec("ALTER TABLE animals ADD COLUMN association TEXT")
   if (!names.has("registration_number")) db.exec("ALTER TABLE animals ADD COLUMN registration_number TEXT")
+  const webColumns = [
+    "website_id TEXT",
+    "website_published INTEGER NOT NULL DEFAULT 0",
+    "website_status TEXT",
+    "website_price TEXT",
+    "website_description TEXT",
+    "website_tags TEXT",
+    "website_nickname TEXT",
+    "website_sex TEXT",
+    "website_last_synced TEXT",
+    "website_sync_error TEXT",
+    "website_status_before_sale TEXT",
+  ]
+  for (const column of webColumns) {
+    const columnName = column.split(" ")[0]
+    if (!names.has(columnName)) db.exec(`ALTER TABLE animals ADD COLUMN ${column}`)
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS website_photos (
+      id INTEGER PRIMARY KEY,
+      kind TEXT NOT NULL,
+      owner_id INTEGER NOT NULL,
+      filename TEXT NOT NULL,
+      alt TEXT,
+      mime TEXT NOT NULL,
+      remote_name TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS farm_products (
+      id INTEGER PRIMARY KEY,
+      website_id TEXT,
+      category TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL,
+      size TEXT,
+      price TEXT,
+      availability TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      description TEXT,
+      last_synced TEXT,
+      sync_error TEXT
+    );
+    CREATE TABLE IF NOT EXISTS farm_favorites (
+      id INTEGER PRIMARY KEY,
+      website_id TEXT,
+      name TEXT NOT NULL,
+      category TEXT,
+      description TEXT,
+      link TEXT,
+      price_note TEXT,
+      last_synced TEXT,
+      sync_error TEXT
+    );
+    CREATE TABLE IF NOT EXISTS farm_recipes (
+      id INTEGER PRIMARY KEY,
+      website_id TEXT,
+      title TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      summary TEXT,
+      prep_time TEXT,
+      cook_time TEXT,
+      servings TEXT,
+      ingredients TEXT,
+      steps TEXT,
+      notes TEXT,
+      tags TEXT,
+      date_published TEXT,
+      last_synced TEXT,
+      sync_error TEXT
+    );
+  `)
   db.prepare("INSERT INTO meta (key, value) VALUES ('halter_enabled', '0') ON CONFLICT(key) DO NOTHING").run()
+  db.prepare("INSERT INTO meta (key, value) VALUES ('mmf_base_url', 'https://minimintfarm.com/api') ON CONFLICT(key) DO NOTHING").run()
 }
 
 export function halterEnabled(): boolean {

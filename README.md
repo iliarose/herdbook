@@ -37,6 +37,10 @@ npm test
 - Each animal page lists offspring and the full history.
 - CSV export and import, plus a paste box for a yearly calving page. A calf of `-` becomes a note that there was no calf that year, not an animal.
 
+## Farm website
+
+Herd Book can publish animals, products, favorites, and recipes to minimintfarm.com. Set `MMF_API_KEY` in the server environment, or paste the key under Defaults. The key is stored in SQLite and is never sent to the browser. The default API base is `https://minimintfarm.com/api`. All website calls are made by the Node server. Tests mock the API and do not contact the live site.
+
 ## Animals loaded from the notebook
 
 `data/cow-records.txt` is the calving notebook. The first launch loads every named calf as a cow, links parents who are in the herd, and stores outside sires as text. Dash years become a note on the dam. The same decisions are listed under Notebook notes in the app.
