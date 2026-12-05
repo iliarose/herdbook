@@ -2,6 +2,8 @@ import Link from "next/link"
 import { notFound } from "next/navigation"
 import { AnimalRecords } from "@/components/animal-records"
 import { SalePanel } from "@/components/sale-panel"
+import { WebsitePanel } from "@/components/website-panel"
+import { getAnimalWeb } from "@/lib/mmf-sync"
 import {
   halterEnabled,
   getAnimal,
@@ -14,6 +16,7 @@ import {
   listTreatments,
   listVaccines,
   settingFor,
+  getDb,
 } from "@/lib/db"
 import { buildAgenda } from "@/lib/due"
 import { formatDate, relativeDay, todayISO } from "@/lib/dates"
@@ -87,6 +90,8 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         <Fact label="Color" value={animal.color_notes || "Not recorded"} />
         {halterEnabled() && animal.sex === "female" ? <Fact label="Halter" value={halterLabel(animal.halter_status)} /> : null}
       </dl>
+
+      {getAnimalWeb(getDb(), animal.id) ? <WebsitePanel animal={getAnimalWeb(getDb(), animal.id)!} /> : null}
 
       <SalePanel
         id={animal.id}

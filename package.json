@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-47231}",
     "lint": "eslint",
-    "test": "tsx --test src/lib/herd.test.ts"
+    "test": "tsx --test src/lib/herd.test.ts src/lib/mmf.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

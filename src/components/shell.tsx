@@ -21,12 +21,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <p className="font-heading text-2xl leading-none text-primary">Herd Book</p>
             <p className="mt-1 text-xs tracking-wide text-muted-foreground uppercase">Cattle, sheep, goats, pigs, horses</p>
           </Link>
-          <Link
-            href="/settings"
-            className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted"
-          >
-            Defaults
-          </Link>
+          <div className="flex items-center gap-1">
+            <Link href="/farm" className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted">
+              Farm
+            </Link>
+            <Link
+              href="/settings"
+              className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted"
+            >
+              Defaults
+            </Link>
+          </div>
         </header>
         {children}
       </div>
