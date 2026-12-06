@@ -24,7 +24,7 @@ export default async function LoginPage({
   if (await currentSession()) redirect("/")
   const query = await searchParams
   const next = safeNext(query.next || "/")
-  const setup = !passwordConfigured()
+  const setup = !await passwordConfigured()
   const message = query.error ? errors[query.error] : ""
 
   return (

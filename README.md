@@ -88,7 +88,9 @@ herd.example.com {
 
 The app sends `noindex`. Every page asks for a password. Set `HERDBOOK_PASSWORD` and `SESSION_SECRET` in the environment. If `HERDBOOK_PASSWORD` is unset, the first visit lets you choose a password, stored as a scrypt hash in the database. The session cookie is HTTP-only. It is marked Secure when the request arrives as HTTPS (`X-Forwarded-Proto: https`).
 
-For HostGator shared hosting, use the zip from `npm run hostgator:zip` and follow [DEPLOY-HOSTGATOR.md](DEPLOY-HOSTGATOR.md). Do not run `npm install` on that server. The startup file is `app.js`.
+For Cloudflare Workers, follow [DEPLOY-CLOUDFLARE.md](DEPLOY-CLOUDFLARE.md). `npm run cf:build` then `npx wrangler deploy`. The herd is in D1 and photos are in KV.
+
+For HostGator shared hosting, see [DEPLOY-HOSTGATOR.md](DEPLOY-HOSTGATOR.md). That zip needs `output: "standalone"` in `next.config.ts`, which the Cloudflare build does not use.
 
 ### Backup
 

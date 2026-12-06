@@ -1,4 +1,5 @@
 import { FormBox } from "@/components/form-box"
+import { PhotoFileInput } from "@/components/photo-file"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -12,7 +13,7 @@ import { listPhotos, type AnimalWeb } from "@/lib/mmf-sync"
 
 const field = "h-11 bg-card text-base md:text-base"
 
-export function WebsitePanel({ animal }: { animal: AnimalWeb }) {
+export async function WebsitePanel({ animal }: { animal: AnimalWeb }) {
   let tags: string[] = []
   try {
     tags = animal.website_tags ? (JSON.parse(animal.website_tags) as string[]) : []
@@ -20,7 +21,7 @@ export function WebsitePanel({ animal }: { animal: AnimalWeb }) {
     tags = []
   }
   const suggestions = suggestedWebsiteTags(animal).filter((tag) => !tags.includes(tag))
-  const photos = listPhotos("animal", animal.id)
+  const photos = await listPhotos("animal", animal.id)
   return (
     <section className="grid gap-3" id="website">
       <div>
@@ -77,7 +78,7 @@ export function WebsitePanel({ animal }: { animal: AnimalWeb }) {
         <FormBox action={uploadWebsitePhoto} submitLabel="Add photo">
           <input type="hidden" name="kind" value="animal" />
           <input type="hidden" name="owner_id" value={animal.id} />
-          <input name="photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.heic,.heif" aria-label="Photo" />
+          <PhotoFileInput />
           <Input className={field} name="alt" placeholder="Alt text (optional)" aria-label="Alt text" />
         </FormBox>
       </div>

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { FormBox } from "@/components/form-box"
+import { PhotoFileInput } from "@/components/photo-file"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { getDb } from "@/lib/db"
@@ -15,11 +16,11 @@ import {
 
 const field = "h-11 bg-card text-base md:text-base"
 
-export default function FarmPage() {
-  const db = getDb()
-  const products = db.prepare("SELECT * FROM farm_products ORDER BY sort_order, name").all() as Record<string, string | number | null>[]
-  const favorites = db.prepare("SELECT * FROM farm_favorites ORDER BY name").all() as Record<string, string | null>[]
-  const recipes = db.prepare("SELECT * FROM farm_recipes ORDER BY title").all() as Record<string, string | null>[]
+export default async function FarmPage() {
+  const db = await getDb()
+  const products = await db.prepare("SELECT * FROM farm_products ORDER BY sort_order, name").all() as Record<string, string | number | null>[]
+  const favorites = await db.prepare("SELECT * FROM farm_favorites ORDER BY name").all() as Record<string, string | null>[]
+  const recipes = await db.prepare("SELECT * FROM farm_recipes ORDER BY title").all() as Record<string, string | null>[]
   return (
     <div className="grid gap-8">
       <div>
@@ -118,7 +119,7 @@ function PhotoAdd({ kind, id }: { kind: string; id: number }) {
     <FormBox action={uploadWebsitePhoto} submitLabel="Add photo" variant="secondary">
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="owner_id" value={id} />
-      <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Photo" />
+      <PhotoFileInput />
     </FormBox>
   )
 }

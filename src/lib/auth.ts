@@ -17,9 +17,9 @@ export function requestIsHttps(headerList: Headers) {
   return headerList.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https"
 }
 
-export function passwordConfigured() {
+export async function passwordConfigured() {
   if (process.env.HERDBOOK_PASSWORD) return true
-  const row = getDb().prepare("SELECT value FROM meta WHERE key = 'password_hash'").get() as { value: string } | undefined
+  const row = await (await getDb()).prepare("SELECT value FROM meta WHERE key = 'password_hash'").get() as { value: string } | undefined
   return Boolean(row?.value)
 }
 
@@ -49,32 +49,32 @@ function sameText(left: string, right: string) {
   return crypto.timingSafeEqual(a, b)
 }
 
-export function passwordMatches(password: string) {
+export async function passwordMatches(password: string) {
   const envPassword = process.env.HERDBOOK_PASSWORD
   if (envPassword) return sameText(password, envPassword)
-  const row = getDb().prepare("SELECT value FROM meta WHERE key = 'password_hash'").get() as { value: string } | undefined
+  const row = await (await getDb()).prepare("SELECT value FROM meta WHERE key = 'password_hash'").get() as { value: string } | undefined
   if (!row?.value) return false
   return verifyScrypt(password, row.value)
 }
 
-export function loginBlocked(ip: string) {
-  const db = getDb()
+export async function loginBlocked(ip: string) {
+  const db = await getDb()
   const cutoff = new Date(Date.now() - WINDOW_MS).toISOString()
-  db.prepare("DELETE FROM login_attempts WHERE at < ?").run(cutoff)
-  const row = db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ?").get(ip) as { n: number }
+  await db.prepare("DELETE FROM login_attempts WHERE at < ?").run(cutoff)
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ?").get(ip) as { n: number }
   return Number(row.n) >= MAX_ATTEMPTS
 }
 
-export function recordLoginFailure(ip: string) {
-  getDb().prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").run(ip, new Date().toISOString())
+export async function recordLoginFailure(ip: string) {
+  await (await getDb()).prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").run(ip, new Date().toISOString())
 }
 
-export function clearLoginFailures(ip: string) {
-  getDb().prepare("DELETE FROM login_attempts WHERE ip = ?").run(ip)
+export async function clearLoginFailures(ip: string) {
+  await (await getDb()).prepare("DELETE FROM login_attempts WHERE ip = ?").run(ip)
 }
 
-export function savePasswordHash(password: string) {
-  getDb()
+export async function savePasswordHash(password: string) {
+  await (await getDb())
     .prepare("INSERT INTO meta (key, value) VALUES ('password_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
     .run(hashPassword(password))
 }
@@ -83,15 +83,15 @@ export async function startSession() {
   const exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE
   const id = crypto.randomBytes(32).toString("hex")
   const now = new Date().toISOString()
-  getDb().prepare("DELETE FROM sessions WHERE expires_at < ?").run(now)
-  getDb().prepare("INSERT INTO sessions (id, expires_at, created_at) VALUES (?, ?, ?)").run(id, new Date(exp * 1000).toISOString(), now)
+  await (await getDb()).prepare("DELETE FROM sessions WHERE expires_at < ?").run(now)
+  await (await getDb()).prepare("INSERT INTO sessions (id, expires_at, created_at) VALUES (?, ?, ?)").run(id, new Date(exp * 1000).toISOString(), now)
   const secret = sessionSecret()
   const token = await signToken(id, exp, secret)
   return { token, maxAge: SESSION_MAX_AGE }
 }
 
-export function endSession(id: string) {
-  getDb().prepare("DELETE FROM sessions WHERE id = ?").run(id)
+export async function endSession(id: string) {
+  await (await getDb()).prepare("DELETE FROM sessions WHERE id = ?").run(id)
 }
 
 export async function currentSession() {
@@ -99,7 +99,7 @@ export async function currentSession() {
   const secret = sessionSecret()
   const parsed = await verifyToken(jar.get(COOKIE_NAME)?.value, secret)
   if (!parsed) return null
-  const row = getDb().prepare("SELECT id, expires_at FROM sessions WHERE id = ?").get(parsed.sid) as
+  const row = await (await getDb()).prepare("SELECT id, expires_at FROM sessions WHERE id = ?").get(parsed.sid) as
     | { id: string; expires_at: string }
     | undefined
   if (!row || row.expires_at <= new Date().toISOString()) return null

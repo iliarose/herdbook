@@ -173,7 +173,7 @@ test("calving layout keeps every named calf and no dash calf", () => {
 test("seeded herd matches the notebook", async () => {
   const { closeDb, getAnimal, listAnimals, listBreedings, listImportLog, listNotes } = await import("./db")
   const { exportHerdCsv, exportRecordsCsv, importHerdCsv, importNotebook } = await import("./transfer")
-  const animals = listAnimals()
+  const animals = await listAnimals()
   assert.equal(animals.length, 18)
   const names = animals.map((animal) => animal.name).sort()
   assert.deepEqual(names, [
@@ -242,7 +242,7 @@ test("seeded herd matches the notebook", async () => {
   assert.equal(nessie.birth_height_in, 21)
   assert.equal(nessie.dam_animal_id, melody.id)
   assert.equal(nessie.sire_name, "Rocking Robins")
-  const breeding = listBreedings(nessie.id)
+  const breeding = await listBreedings(nessie.id)
   assert.equal(breeding.length, 1)
   assert.equal(breeding[0].sire_name, "Charis")
   assert.equal(breeding[0].sire_animal_id, null)
@@ -267,34 +267,34 @@ test("seeded herd matches the notebook", async () => {
   assert.equal(byName.get("Red")!.sex, "unknown")
   assert.equal(byName.get("Romeo")!.sex, "unknown")
 
-  const melodyNotes = listNotes(melody.id).map((row) => row.note).sort()
+  const melodyNotes = (await listNotes(melody.id)).map((row) => row.note).sort()
   assert.deepEqual(melodyNotes, ["No calf in 2023.", "No calf in 2025."])
-  assert.deepEqual(listNotes(sugar.id).map((row) => row.note), ["No calf in 2025."])
+  assert.deepEqual((await listNotes(sugar.id)).map((row) => row.note), ["No calf in 2025."])
 
-  const log = listImportLog().map((entry) => entry.detail).join("\n")
+  const log = (await listImportLog()).map((entry) => entry.detail).join("\n")
   assert.match(log, /18 cattle/)
   assert.match(log, /Ferdanind and Hermonie/)
   assert.match(log, /Charolais/)
 
-  const csv = exportHerdCsv()
-  const again = importHerdCsv(csv)
+  const csv = await exportHerdCsv()
+  const again = await importHerdCsv(csv)
   assert.equal(again.animalsCreated, 0)
   assert.equal(again.animalsUpdated, 18)
-  assert.equal(getAnimal(teddy.id)!.sire_name, "Rocking Robins")
-  assert.equal(getAnimal(rainy.id)!.sire_animal_id, teddy.id)
+  assert.equal((await getAnimal(teddy.id))!.sire_name, "Rocking Robins")
+  assert.equal((await getAnimal(rainy.id))!.sire_animal_id, teddy.id)
 
-  const records = exportRecordsCsv()
-  const imported = importHerdCsv(records)
+  const records = await exportRecordsCsv()
+  const imported = await importHerdCsv(records)
   assert.equal(imported.eventsCreated, 0)
   assert.ok(imported.eventsSkipped >= 1)
 
-  const pasted = importNotebook("2020\nMelody, -, , ,\n", false)
+  const pasted = await importNotebook("2020\nMelody, -, , ,\n", false)
   assert.equal(pasted.notesAdded, 1)
-  const pastedAgain = importNotebook("2020\nMelody, -, , ,\n", false)
+  const pastedAgain = await importNotebook("2020\nMelody, -, , ,\n", false)
   assert.equal(pastedAgain.notesAdded, 0)
-  assert.equal(listAnimals().length, 18)
+  assert.equal((await listAnimals()).length, 18)
 
-  closeDb()
+  await closeDb()
 })
 
 function fakeAnimal(overrides: Partial<Animal> & Pick<Animal, "id" | "sex" | "birth_date">): Animal {

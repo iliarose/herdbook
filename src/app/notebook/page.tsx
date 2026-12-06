@@ -8,8 +8,8 @@ const headings: Record<string, string> = {
   unclear: "Left blank on purpose",
 }
 
-export default function NotebookPage() {
-  const entries = listImportLog()
+export default async function NotebookPage() {
+  const entries = await listImportLog()
   const groups = ["source", "merge", "interpretation", "unclear"]
   return (
     <div className="grid gap-6">

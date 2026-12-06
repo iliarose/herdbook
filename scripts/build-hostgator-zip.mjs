@@ -14,6 +14,15 @@ fs.mkdirSync(path.dirname(artifact), { recursive: true })
 
 const buildDb = path.join(os.tmpdir(), "herdbook-build-" + process.pid + ".sqlite")
 fs.rmSync(buildDb, { force: true })
+const configPath = path.join(root, "next.config.ts")
+const originalConfig = fs.readFileSync(configPath, "utf8")
+if (!originalConfig.includes('output: "standalone"')) {
+  fs.writeFileSync(
+    configPath,
+    originalConfig.replace("const nextConfig: NextConfig = {", 'const nextConfig: NextConfig = {\n  output: "standalone",'),
+  )
+}
+try {
 execSync("npx next build", {
   stdio: "inherit",
   env: {
@@ -24,6 +33,9 @@ execSync("npx next build", {
     NEXT_TELEMETRY_DISABLED: "1",
   },
 })
+} finally {
+  fs.writeFileSync(configPath, originalConfig)
+}
 
 fs.cpSync(path.join(root, ".next", "standalone"), staging, { recursive: true })
 fs.cpSync(path.join(root, ".next", "static"), path.join(staging, ".next", "static"), { recursive: true })

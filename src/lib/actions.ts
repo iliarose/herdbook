@@ -71,8 +71,8 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   const statusRaw = text(form, "status") ?? "active"
   if (!isSex(sexRaw)) return { error: "Choose a sex, or leave it unknown." }
   if (!isStatus(statusRaw)) return { error: "Choose a status." }
-  const trackHalter = sexRaw === "female" && halterEnabled()
-  const existing = id ? getAnimal(id) : undefined
+  const trackHalter = sexRaw === "female" && await halterEnabled()
+  const existing = id ? await getAnimal(id) : undefined
   if (id && !existing) return { error: "That animal is no longer in the book." }
   let halterStatus = existing?.halter_status ?? "not_started"
   let halterAgeDays = existing?.halter_age_days ?? null
@@ -104,7 +104,7 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
 
   const sirePick = text(form, "sire_animal_id")
   const damPick = text(form, "dam_animal_id")
-  const animals = listAnimals()
+  const animals = await listAnimals()
   const sireAnimal = sirePick && sirePick !== "none" ? animals.find((animal) => animal.id === Number(sirePick)) : undefined
   const damAnimal = damPick && damPick !== "none" ? animals.find((animal) => animal.id === Number(damPick)) : undefined
   if (sirePick && sirePick !== "none" && !sireAnimal) return { error: "That sire is no longer in the herd." }
@@ -114,7 +114,7 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
   const sireName = sireAnimal?.name ?? text(form, "sire_name")
   const damName = damAnimal?.name ?? text(form, "dam_name")
   const now = nowStamp()
-  const db = getDb()
+  const db = await getDb()
   const fields = {
     name,
     tag: text(form, "tag"),
@@ -149,7 +149,7 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
 
   let savedId = id
   if (id) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE animals SET
         name=@name, tag=@tag, species=@species, sex=@sex, breed=@breed,
         registered=@registered, association=@association, registration_number=@registration_number,
@@ -163,7 +163,7 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
       WHERE id=@id
     `).run({ ...fields, id })
   } else {
-    const result = db.prepare(`
+    const result = await db.prepare(`
       INSERT INTO animals (
         name, tag, species, sex, breed, registered, association, registration_number,
         birth_date, birth_height_in, birth_weight, color_notes,
@@ -187,12 +187,12 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
 export async function markSold(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
-  const animal = getAnimal(id)
+  const animal = await getAnimal(id)
   if (!animal) return { error: "That animal is no longer in the book." }
   if (animal.status === "deceased") return { error: "A deceased animal cannot be marked sold." }
   const sold = requireDate(form, "status_date", "Sale date")
   if (sold.error || !sold.value) return { error: sold.error ?? "A sale date is required." }
-  getDb()
+  await (await getDb())
     .prepare(`
       UPDATE animals
       SET status = 'sold', status_date = ?, buyer = ?, sale_price = ?, status_notes = ?, updated_at = ?
@@ -206,7 +206,7 @@ export async function markSold(form: FormData): Promise<ActionResult> {
     if (problem) websiteNote = ` Saved as sold. The website was not updated: ${problem} Retry from this animal’s website section.`
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    getDb().prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    await (await getDb()).prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
     websiteNote = ` Saved as sold. The website was not updated: ${message} Retry from this animal’s website section.`
   }
   refresh()
@@ -216,10 +216,10 @@ export async function markSold(form: FormData): Promise<ActionResult> {
 export async function undoSale(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
-  const animal = getAnimal(id)
+  const animal = await getAnimal(id)
   if (!animal) return { error: "That animal is no longer in the book." }
   if (animal.status !== "sold") return { error: "This animal is not marked sold." }
-  getDb()
+  await (await getDb())
     .prepare(`
       UPDATE animals
       SET status = 'active', status_date = NULL, buyer = NULL, sale_price = NULL, status_notes = NULL, updated_at = ?
@@ -228,14 +228,14 @@ export async function undoSale(form: FormData): Promise<ActionResult> {
     .run(nowStamp(), id)
   let websiteNote = ""
   try {
-    const animal = getAnimal(id)
-    const previous = animal ? (getDb().prepare("SELECT website_status_before_sale AS status FROM animals WHERE id = ?").get(id) as { status: string | null }) : null
+    const animal = await getAnimal(id)
+    const previous = animal ? (await (await getDb()).prepare("SELECT website_status_before_sale AS status FROM animals WHERE id = ?").get(id) as { status: string | null }) : null
     const { syncSoldStatus } = await import("./mmf-sync")
     const problem = await syncSoldStatus(id, previous?.status || "herd")
     if (problem) websiteNote = ` Returned to the herd. The website was not updated: ${problem} Retry from this animal’s website section.`
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    getDb().prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    await (await getDb()).prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
     websiteNote = ` Returned to the herd. The website was not updated: ${message} Retry from this animal’s website section.`
   }
   refresh()
@@ -245,29 +245,29 @@ export async function undoSale(form: FormData): Promise<ActionResult> {
 export async function deleteAnimal(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
-  const animal = getAnimal(id)
+  const animal = await getAnimal(id)
   if (!animal) return { error: "That animal is already gone." }
-  const db = getDb()
-  const run = db.transaction(() => {
-    db.prepare("UPDATE animals SET dam_name = COALESCE(dam_name, ?), dam_animal_id = NULL WHERE dam_animal_id = ?").run(animal.name, id)
-    db.prepare("UPDATE animals SET sire_name = COALESCE(sire_name, ?), sire_animal_id = NULL WHERE sire_animal_id = ?").run(animal.name, id)
-    db.prepare("UPDATE breedings SET sire_name = COALESCE(sire_name, ?), sire_animal_id = NULL WHERE sire_animal_id = ?").run(animal.name, id)
-    db.prepare("DELETE FROM animals WHERE id = ?").run(id)
+  const db = await getDb()
+  const run = db.transaction(async () => {
+    await db.prepare("UPDATE animals SET dam_name = COALESCE(dam_name, ?), dam_animal_id = NULL WHERE dam_animal_id = ?").run(animal.name, id)
+    await db.prepare("UPDATE animals SET sire_name = COALESCE(sire_name, ?), sire_animal_id = NULL WHERE sire_animal_id = ?").run(animal.name, id)
+    await db.prepare("UPDATE breedings SET sire_name = COALESCE(sire_name, ?), sire_animal_id = NULL WHERE sire_animal_id = ?").run(animal.name, id)
+    await db.prepare("DELETE FROM animals WHERE id = ?").run(id)
   })
-  run()
+  await run()
   refresh()
   return { ok: true, href: "/animals" }
 }
 
-function animalOrError(form: FormData): { id: number } | { error: string } {
+async function animalOrError(form: FormData): Promise<{ id: number } | { error: string }> {
   const id = Number(text(form, "animal_id"))
-  if (!getAnimal(id)) return { error: "That animal is no longer in the book." }
+  if (!await getAnimal(id)) return { error: "That animal is no longer in the book." }
   return { id }
 }
 
 export async function saveTreatment(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
   const name = text(form, "name")
   const given = requireDate(form, "given_on", "Medicine")
@@ -277,15 +277,15 @@ export async function saveTreatment(form: FormData): Promise<ActionResult> {
   if (withdrawal.error) return { error: withdrawal.error }
   const id = text(form, "record_id")
   const fields = [name, text(form, "dose"), given.value, text(form, "route"), text(form, "notes"), withdrawal.value, animal.id]
-  const db = getDb()
+  const db = await getDb()
   if (id) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE treatments
       SET name=?, dose=?, given_on=?, route=?, notes=?, withdrawal_date=?
       WHERE id=? AND animal_id=?
     `).run(...fields.slice(0, 6), Number(id), animal.id)
   } else {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO treatments (name, dose, given_on, route, notes, withdrawal_date, animal_id)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(...fields)
@@ -296,25 +296,25 @@ export async function saveTreatment(form: FormData): Promise<ActionResult> {
 
 export async function deleteTreatment(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
-  getDb().prepare("DELETE FROM treatments WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  await (await getDb()).prepare("DELETE FROM treatments WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
   refresh()
   return { ok: true }
 }
 
 export async function saveVaccine(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
   const name = text(form, "name")
   const given = requireDate(form, "given_on", "Vaccine")
   if (!name) return { error: "Name the vaccine." }
   if (given.error || !given.value) return { error: given.error ?? "A date is required." }
   const id = text(form, "record_id")
-  const db = getDb()
+  const db = await getDb()
   if (id) {
-    db.prepare("UPDATE vaccines SET name=?, given_on=?, notes=? WHERE id=? AND animal_id=?").run(
+    await db.prepare("UPDATE vaccines SET name=?, given_on=?, notes=? WHERE id=? AND animal_id=?").run(
       name,
       given.value,
       text(form, "notes"),
@@ -322,7 +322,7 @@ export async function saveVaccine(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    db.prepare("INSERT INTO vaccines (name, given_on, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO vaccines (name, given_on, notes, animal_id) VALUES (?, ?, ?, ?)").run(
       name,
       given.value,
       text(form, "notes"),
@@ -335,28 +335,28 @@ export async function saveVaccine(form: FormData): Promise<ActionResult> {
 
 export async function deleteVaccine(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
-  getDb().prepare("DELETE FROM vaccines WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  await (await getDb()).prepare("DELETE FROM vaccines WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
   refresh()
   return { ok: true }
 }
 
 export async function saveHeat(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animalRow = animalOrError(form)
+  const animalRow = await animalOrError(form)
   if ("error" in animalRow) return animalRow
-  const animal = getAnimal(animalRow.id)!
+  const animal = (await getAnimal(animalRow.id))!
   const observed = requireDate(form, "observed_on", "Heat")
   if (observed.error || !observed.value) return { error: observed.error ?? "A date is required." }
   const cycle = optionalInt(form, "cycle_days", "Cycle length")
   if (cycle.error) return { error: cycle.error }
-  const days = cycle.value ?? settingFor(animal.species).cycle_days
+  const days = cycle.value ?? (await settingFor(animal.species)).cycle_days
   if (days <= 0) return { error: "Cycle length has to be at least 1 day." }
   const id = text(form, "record_id")
-  const db = getDb()
+  const db = await getDb()
   if (id) {
-    db.prepare("UPDATE heats SET observed_on=?, cycle_days=?, notes=? WHERE id=? AND animal_id=?").run(
+    await db.prepare("UPDATE heats SET observed_on=?, cycle_days=?, notes=? WHERE id=? AND animal_id=?").run(
       observed.value,
       days,
       text(form, "notes"),
@@ -364,7 +364,7 @@ export async function saveHeat(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    db.prepare("INSERT INTO heats (observed_on, cycle_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO heats (observed_on, cycle_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
       observed.value,
       days,
       text(form, "notes"),
@@ -377,18 +377,18 @@ export async function saveHeat(form: FormData): Promise<ActionResult> {
 
 export async function deleteHeat(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
-  getDb().prepare("DELETE FROM heats WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  await (await getDb()).prepare("DELETE FROM heats WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
   refresh()
   return { ok: true }
 }
 
 export async function saveBreeding(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animalRow = animalOrError(form)
+  const animalRow = await animalOrError(form)
   if ("error" in animalRow) return animalRow
-  const animal = getAnimal(animalRow.id)!
+  const animal = (await getAnimal(animalRow.id))!
   const bred = optionalDate(form, "bred_on", "Breeding date")
   if (bred.error) return { error: bred.error }
   const actual = optionalDate(form, "actual_birth_date", "Birth date")
@@ -397,9 +397,9 @@ export async function saveBreeding(form: FormData): Promise<ActionResult> {
   if (gestation.error) return { error: gestation.error }
   if (gestation.value !== null && gestation.value <= 0) return { error: "Gestation has to be at least 1 day." }
   const sirePick = text(form, "sire_animal_id")
-  const sireAnimal = sirePick && sirePick !== "none" ? listAnimals().find((item) => item.id === Number(sirePick)) : undefined
+  const sireAnimal = sirePick && sirePick !== "none" ? (await listAnimals()).find((item) => item.id === Number(sirePick)) : undefined
   if (sirePick && sirePick !== "none" && !sireAnimal) return { error: "That sire is no longer in the herd." }
-  const days = gestation.value ?? (bred.value ? settingFor(animal.species).gestation_days : null)
+  const days = gestation.value ?? (bred.value ? (await settingFor(animal.species)).gestation_days : null)
   const id = text(form, "record_id")
   const fields = {
     bred_on: bred.value,
@@ -411,16 +411,16 @@ export async function saveBreeding(form: FormData): Promise<ActionResult> {
     outcome: text(form, "outcome"),
     animal_id: animal.id,
   }
-  const db = getDb()
+  const db = await getDb()
   if (id) {
-    db.prepare(`
+    await db.prepare(`
       UPDATE breedings SET
         bred_on=@bred_on, sire_animal_id=@sire_animal_id, sire_name=@sire_name,
         gestation_days=@gestation_days, notes=@notes, actual_birth_date=@actual_birth_date, outcome=@outcome
       WHERE id=@id AND animal_id=@animal_id
     `).run({ ...fields, id: Number(id) })
   } else {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO breedings (
         bred_on, sire_animal_id, sire_name, gestation_days, notes, actual_birth_date, outcome, animal_id
       ) VALUES (
@@ -434,28 +434,28 @@ export async function saveBreeding(form: FormData): Promise<ActionResult> {
 
 export async function deleteBreeding(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
-  getDb().prepare("DELETE FROM breedings WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  await (await getDb()).prepare("DELETE FROM breedings WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
   refresh()
   return { ok: true }
 }
 
 export async function saveHoof(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animalRow = animalOrError(form)
+  const animalRow = await animalOrError(form)
   if ("error" in animalRow) return animalRow
-  const animal = getAnimal(animalRow.id)!
+  const animal = (await getAnimal(animalRow.id))!
   const trimmed = requireDate(form, "trimmed_on", "Hoof trim")
   if (trimmed.error || !trimmed.value) return { error: trimmed.error ?? "A date is required." }
   const interval = optionalInt(form, "interval_days", "Interval")
   if (interval.error) return { error: interval.error }
-  const days = interval.value ?? settingFor(animal.species).hoof_interval_days
+  const days = interval.value ?? (await settingFor(animal.species)).hoof_interval_days
   if (days <= 0) return { error: "The interval has to be at least 1 day." }
   const id = text(form, "record_id")
-  const db = getDb()
+  const db = await getDb()
   if (id) {
-    db.prepare("UPDATE hoof_trims SET trimmed_on=?, interval_days=?, notes=? WHERE id=? AND animal_id=?").run(
+    await db.prepare("UPDATE hoof_trims SET trimmed_on=?, interval_days=?, notes=? WHERE id=? AND animal_id=?").run(
       trimmed.value,
       days,
       text(form, "notes"),
@@ -463,7 +463,7 @@ export async function saveHoof(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    db.prepare("INSERT INTO hoof_trims (trimmed_on, interval_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO hoof_trims (trimmed_on, interval_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
       trimmed.value,
       days,
       text(form, "notes"),
@@ -476,32 +476,32 @@ export async function saveHoof(form: FormData): Promise<ActionResult> {
 
 export async function deleteHoof(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
-  getDb().prepare("DELETE FROM hoof_trims WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  await (await getDb()).prepare("DELETE FROM hoof_trims WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
   refresh()
   return { ok: true }
 }
 
 export async function saveNote(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
   const note = text(form, "note")
   if (!note) return { error: "Write the note before saving it." }
   const year = optionalInt(form, "year", "Year")
   if (year.error) return { error: year.error }
   const id = text(form, "record_id")
-  const db = getDb()
+  const db = await getDb()
   if (id) {
-    db.prepare("UPDATE herd_notes SET note=?, year=?, source='edited' WHERE id=? AND animal_id=?").run(
+    await db.prepare("UPDATE herd_notes SET note=?, year=?, source='edited' WHERE id=? AND animal_id=?").run(
       note,
       year.value,
       Number(id),
       animal.id,
     )
   } else {
-    db.prepare("INSERT INTO herd_notes (note, year, source, animal_id) VALUES (?, ?, 'manual', ?)").run(note, year.value, animal.id)
+    await db.prepare("INSERT INTO herd_notes (note, year, source, animal_id) VALUES (?, ?, 'manual', ?)").run(note, year.value, animal.id)
   }
   refresh()
   return { ok: true }
@@ -509,16 +509,16 @@ export async function saveNote(form: FormData): Promise<ActionResult> {
 
 export async function deleteNote(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const animal = animalOrError(form)
+  const animal = await animalOrError(form)
   if ("error" in animal) return animal
-  getDb().prepare("DELETE FROM herd_notes WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
+  await (await getDb()).prepare("DELETE FROM herd_notes WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
   refresh()
   return { ok: true }
 }
 
 export async function saveSettings(form: FormData): Promise<ActionResult> {
   await requireUser()
-  const db = getDb()
+  const db = await getDb()
   const speciesList = Object.keys(SPECIES_DEFAULTS) as Species[]
   for (const species of speciesList) {
     const cycle = Number(text(form, `${species}_cycle_days`))
@@ -533,20 +533,20 @@ export async function saveSettings(form: FormData): Promise<ActionResult> {
       if (!Number.isFinite(halter) || halter <= 0) {
         return { error: `Every ${species} number has to be at least 1 day.` }
       }
-      db.prepare(`
+      await db.prepare(`
         UPDATE species_settings
         SET cycle_days=?, gestation_days=?, hoof_interval_days=?, halter_start_age_days=?
         WHERE species=?
       `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), Math.round(halter), species)
     } else {
-      db.prepare(`
+      await db.prepare(`
         UPDATE species_settings
         SET cycle_days=?, gestation_days=?, hoof_interval_days=?
         WHERE species=?
       `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), species)
     }
   }
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO meta (key, value) VALUES ('halter_enabled', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(text(form, "halter_enabled") === "1" ? "1" : "0")
@@ -561,7 +561,7 @@ export async function importCsvAction(form: FormData): Promise<ActionResult> {
   let body = pasted ?? ""
   if (file instanceof File && file.size > 0) body = await file.text()
   if (!body.trim()) return { error: "Choose a CSV file or paste the rows." }
-  const result = importHerdCsv(body)
+  const result = await importHerdCsv(body)
   refresh()
   const summary = [
     `${result.animalsCreated} animals added`,
@@ -579,7 +579,7 @@ export async function importNotebookAction(form: FormData): Promise<ActionResult
   await requireUser()
   const body = text(form, "notebook")
   if (!body) return { error: "Paste the calving rows first." }
-  const result = importNotebook(body, text(form, "add_sires") === "1")
+  const result = await importNotebook(body, text(form, "add_sires") === "1")
   refresh()
   const summary = `${result.animalsCreated} animals added, ${result.animalsUpdated} calves updated, ${result.notesAdded} no-calf notes added.`
   return {

@@ -18,7 +18,7 @@ export default async function HerdPage({
   const status = params.status === "all" ? null : params.status && isStatus(params.status) ? params.status : "active"
   const breed = params.breed?.trim() || null
   const registered = params.registered === "yes" ? 1 : params.registered === "no" ? 0 : null
-  const all = listAnimals()
+  const all = await listAnimals()
   const animals = all.filter((animal) => {
     if (species && animal.species !== species) return false
     if (status && animal.status !== status) return false
