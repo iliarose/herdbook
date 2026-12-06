@@ -1,8 +1,9 @@
 import fs from "fs"
 import path from "path"
-import Database from "better-sqlite3"
 import { SPECIES_DEFAULTS } from "./species"
 import { seedFromNotebook } from "./seed-book"
+import type { HerdDatabase } from "./sqlite"
+import { openDatabaseSync } from "./sqlite"
 import type {
   Animal,
   Breeding,
@@ -16,7 +17,7 @@ import type {
   Vaccine,
 } from "./types"
 
-const globalForDb = globalThis as unknown as { herdDb?: Database.Database }
+const globalForDb = globalThis as unknown as { herdDb?: HerdDatabase }
 
 function databasePath() {
   return process.env.DATABASE_PATH || path.join(process.cwd(), "data", "herd.sqlite")
@@ -33,8 +34,12 @@ export function getDb() {
   if (globalForDb.herdDb) return globalForDb.herdDb
   const file = databasePath()
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true })
-  const db = new Database(file)
-  db.pragma("journal_mode = WAL")
+  const db = openDatabaseSync(file)
+  try {
+    db.pragma("journal_mode = WAL")
+  } catch {
+    // sql.js writes the whole database file itself and does not use WAL.
+  }
   db.pragma("foreign_keys = ON")
   migrate(db)
   seedIfEmpty(db)
@@ -42,7 +47,7 @@ export function getDb() {
   return db
 }
 
-function migrate(db: Database.Database) {
+function migrate(db: HerdDatabase) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (
       key TEXT PRIMARY KEY,
@@ -238,6 +243,18 @@ function migrate(db: Database.Database) {
   `)
   db.prepare("INSERT INTO meta (key, value) VALUES ('halter_enabled', '0') ON CONFLICT(key) DO NOTHING").run()
   db.prepare("INSERT INTO meta (key, value) VALUES ('mmf_base_url', 'https://minimintfarm.com/api') ON CONFLICT(key) DO NOTHING").run()
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      id INTEGER PRIMARY KEY,
+      ip TEXT NOT NULL,
+      at TEXT NOT NULL
+    );
+  `)
 }
 
 export function halterEnabled(): boolean {
@@ -245,7 +262,7 @@ export function halterEnabled(): boolean {
   return row?.value === "1"
 }
 
-function seedIfEmpty(db: Database.Database) {
+function seedIfEmpty(db: HerdDatabase) {
   const seeded = db.prepare("SELECT value FROM meta WHERE key = 'seeded'").get() as { value: string } | undefined
   if (seeded?.value === "notebook-v2") return
   const count = db.prepare("SELECT COUNT(*) AS n FROM animals").get() as { n: number }

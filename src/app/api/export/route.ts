@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server"
+import { currentSession } from "@/lib/auth"
 import { exportHerdCsv, exportRecordsCsv } from "@/lib/transfer"
 
 export const dynamic = "force-dynamic"
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  if (!(await currentSession())) return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   const kind = new URL(request.url).searchParams.get("kind")
   const records = kind === "records"
   const body = records ? exportRecordsCsv() : exportHerdCsv()

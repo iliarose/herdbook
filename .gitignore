@@ -40,6 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# HostGator zip staging (the zip itself is built into the artifacts folder)
+.hostgator-build
+
 # herd database (created on first run)
 /data/*.sqlite
 /data/*.sqlite-shm

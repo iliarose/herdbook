@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import Database from "better-sqlite3"
+import { openDatabaseSync } from "./sqlite"
 import {
   candidateUrls,
   createMmfClient,
@@ -72,7 +72,7 @@ test("client uses method override and the index.php fallback without calling the
 })
 
 test("linking Hermione only updates the local book", () => {
-  const db = new Database(":memory:")
+  const db = openDatabaseSync(":memory:")
   db.exec(`
     CREATE TABLE animals (
       id INTEGER PRIMARY KEY,
@@ -118,6 +118,7 @@ test("linking Hermione only updates the local book", () => {
   const calf = db.prepare("SELECT dam_name FROM animals WHERE name = 'Harry'").get() as { dam_name: string }
   assert.equal(calf.dam_name, "Hermione")
   assert.match(notes.join(" "), /was not changed|was not edited/)
+  db.close()
 })
 
 test("API errors surface the JSON error string", async () => {

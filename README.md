@@ -4,7 +4,7 @@ A mobile-friendly ledger for one homestead herd: cattle, sheep, goats, pigs, and
 
 ## Run it locally
 
-Node 22 or newer.
+Node.js 20 or newer. The app does not use native modules. On Node.js 22.5 or newer it stores the herd in the built-in `node:sqlite`. On older Node it uses sql.js (WebAssembly), which also works on the HostGator build.
 
 ```bash
 npm install
@@ -86,7 +86,9 @@ herd.example.com {
 }
 ```
 
-The app sends `noindex`. It has no login. Do not put it on the open internet without a VPN, a firewall, or a password in front of it (HTTP basic auth at the proxy is enough for one person).
+The app sends `noindex`. Every page asks for a password. Set `HERDBOOK_PASSWORD` and `SESSION_SECRET` in the environment. If `HERDBOOK_PASSWORD` is unset, the first visit lets you choose a password, stored as a scrypt hash in the database. The session cookie is HTTP-only. It is marked Secure when the request arrives as HTTPS (`X-Forwarded-Proto: https`).
+
+For HostGator shared hosting, use the zip from `npm run hostgator:zip` and follow [DEPLOY-HOSTGATOR.md](DEPLOY-HOSTGATOR.md). Do not run `npm install` on that server. The startup file is `app.js`.
 
 ### Backup
 
