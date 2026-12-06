@@ -1,0 +1,3 @@
+HERDBOOK_PASSWORD=choose-a-password
+SESSION_SECRET=choose-a-long-random-string
+MMF_API_KEY=

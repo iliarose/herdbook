@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { wrapSqlite } from "./async-db"
 import { openDatabaseSync } from "./sqlite"
 import {
   candidateUrls,
@@ -71,9 +72,9 @@ test("client uses method override and the index.php fallback without calling the
   assert.equal(calls.some((call) => call.url.endsWith("/api/index.php/missing")), true)
 })
 
-test("linking Hermione only updates the local book", () => {
-  const db = openDatabaseSync(":memory:")
-  db.exec(`
+test("linking Hermione only updates the local book", async () => {
+  const db = wrapSqlite(openDatabaseSync(":memory:"))
+  await db.exec(`
     CREATE TABLE animals (
       id INTEGER PRIMARY KEY,
       name TEXT,
@@ -89,9 +90,9 @@ test("linking Hermione only updates the local book", () => {
       website_sync_error TEXT
     );
   `)
-  db.prepare("INSERT INTO animals (name, dam_name) VALUES ('Hermonie', 'Sugar')").run()
-  db.prepare("INSERT INTO animals (name, dam_name) VALUES ('Harry', 'Hermonie')").run()
-  const notes = applyAnimalLinks(db, [
+  await db.prepare("INSERT INTO animals (name, dam_name) VALUES ('Hermonie', 'Sugar')").run()
+  await db.prepare("INSERT INTO animals (name, dam_name) VALUES ('Harry', 'Hermonie')").run()
+  const notes = await applyAnimalLinks(db, [
     {
       id: "hermione",
       name: "Hermione",
@@ -111,14 +112,14 @@ test("linking Hermione only updates the local book", () => {
       description: "On the site",
     },
   ])
-  const renamed = db.prepare("SELECT name, website_id, website_status FROM animals WHERE id = 1").get() as { name: string; website_id: string; website_status: string }
+  const renamed = (await db.prepare("SELECT name, website_id, website_status FROM animals WHERE id = 1").get()) as { name: string; website_id: string; website_status: string }
   assert.equal(renamed.name, "Hermione")
   assert.equal(renamed.website_id, "hermione")
   assert.equal(renamed.website_status, "for-sale")
-  const calf = db.prepare("SELECT dam_name FROM animals WHERE name = 'Harry'").get() as { dam_name: string }
+  const calf = (await db.prepare("SELECT dam_name FROM animals WHERE name = 'Harry'").get()) as { dam_name: string }
   assert.equal(calf.dam_name, "Hermione")
   assert.match(notes.join(" "), /was not changed|was not edited/)
-  db.close()
+  await db.close()
 })
 
 test("API errors surface the JSON error string", async () => {

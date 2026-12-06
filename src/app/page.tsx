@@ -14,20 +14,20 @@ const kindLabel: Record<DueKind, string> = {
   withdrawal: "Withdrawal",
 }
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
   const today = todayISO()
-  const animals = listAnimals()
+  const animals = await listAnimals()
   const agenda = buildAgenda({
     animals,
-    heats: listHeats(),
-    breedings: listBreedings(),
-    hooves: listHooves(),
-    treatments: listTreatments(),
-    settings: listSettings(),
+    heats: await listHeats(),
+    breedings: await listBreedings(),
+    hooves: await listHooves(),
+    treatments: await listTreatments(),
+    settings: await listSettings(),
     today,
-    halterEnabled: halterEnabled(),
+    halterEnabled: await halterEnabled(),
   })
-  const partial = listImportLog().some((entry) => entry.kind === "source")
+  const partial = (await listImportLog()).some((entry) => entry.kind === "source")
   const soon = agenda.upcoming.filter((item) => item.days <= 30)
   const later = agenda.upcoming.filter((item) => item.days > 30 && item.days <= 90)
   const counts = (["cattle", "sheep", "goat", "pig", "horse"] as Species[]).map((species) => ({

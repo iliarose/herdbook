@@ -20,17 +20,17 @@ test("scrypt hash, env password, and login rate limit", async () => {
   assert.equal(auth.safeNext("/login"), "/")
 
   process.env.HERDBOOK_PASSWORD = "barn-key"
-  assert.equal(auth.passwordConfigured(), true)
-  assert.equal(auth.passwordMatches("barn-key"), true)
-  assert.equal(auth.passwordMatches("other"), false)
+  assert.equal(await auth.passwordConfigured(), true)
+  assert.equal(await auth.passwordMatches("barn-key"), true)
+  assert.equal(await auth.passwordMatches("other"), false)
   delete process.env.HERDBOOK_PASSWORD
 
-  assert.equal(auth.loginBlocked("198.51.100.4"), false)
-  for (let i = 0; i < 8; i += 1) auth.recordLoginFailure("198.51.100.4")
-  assert.equal(auth.loginBlocked("198.51.100.4"), true)
-  assert.equal(auth.loginBlocked("198.51.100.5"), false)
-  auth.clearLoginFailures("198.51.100.4")
-  assert.equal(auth.loginBlocked("198.51.100.4"), false)
+  assert.equal(await auth.loginBlocked("198.51.100.4"), false)
+  for (let i = 0; i < 8; i += 1) await auth.recordLoginFailure("198.51.100.4")
+  assert.equal(await auth.loginBlocked("198.51.100.4"), true)
+  assert.equal(await auth.loginBlocked("198.51.100.5"), false)
+  await auth.clearLoginFailures("198.51.100.4")
+  assert.equal(await auth.loginBlocked("198.51.100.4"), false)
 })
 
 test("session token signature expires and rejects tampering", async () => {

@@ -1,8 +1,7 @@
 "use server"
 
+import type { AsyncDb } from "./async-db"
 import { requireUser } from "./auth"
-import path from "path"
-import fs from "fs"
 import { revalidatePath } from "next/cache"
 import { getDb, nowStamp } from "./db"
 import { assertPhoto, MmfError, slugify, type SiteFavorite, type SiteProduct, type SiteRecipe } from "./mmf"
@@ -14,10 +13,10 @@ import {
   publishRecord,
   removeAnimalFromWebsite,
   removeRecord,
+  deletePhotoFile,
   savePhotoFile,
   saveWebsiteSettings,
   toSiteAnimal,
-  uploadDir,
 } from "./mmf-sync"
 
 export type ActionResult = { error: string } | { ok: true; message?: string }
@@ -40,7 +39,7 @@ function asLines(value: string | null): string[] {
 export async function saveMmfSettings(form: FormData): Promise<ActionResult> {
   await requireUser()
   const base = text(form, "base_url") || "https://minimintfarm.com/api"
-  saveWebsiteSettings(getDb(), base, text(form, "api_key"))
+  await saveWebsiteSettings(await getDb(), base, text(form, "api_key"))
   refresh()
   return { ok: true, message: "Website settings saved on this machine. The key stays in the database and is not shown again." }
 }
@@ -48,7 +47,7 @@ export async function saveMmfSettings(form: FormData): Promise<ActionResult> {
 export async function testWebsiteConnection(): Promise<ActionResult> {
   await requireUser()
   try {
-    const rows = await clientFromSettings().request("GET", "/animals")
+    const rows = (await clientFromSettings()).request("GET", "/animals")
     const count = Array.isArray(rows) ? rows.length : 0
     return { ok: true, message: `Connected. The website returned ${count} animal${count === 1 ? "" : "s"}.` }
   } catch (error) {
@@ -56,9 +55,9 @@ export async function testWebsiteConnection(): Promise<ActionResult> {
   }
 }
 
-function saveAnimalWebsiteFields(form: FormData, id: number) {
+async function saveAnimalWebsiteFields(form: FormData, id: number) {
   const tags = (text(form, "website_tags") || "").split(",").map((tag) => tag.trim()).filter(Boolean)
-  getDb()
+  await (await getDb())
     .prepare(
       `UPDATE animals
        SET website_status = ?, website_price = ?, website_description = ?, website_tags = ?, website_nickname = ?, website_sex = ?
@@ -70,7 +69,7 @@ function saveAnimalWebsiteFields(form: FormData, id: number) {
 export async function saveAnimalWebsite(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
-  if (!getAnimalWeb(getDb(), id)) return { error: "That animal is no longer in the book." }
+  if (!await getAnimalWeb(await getDb(), id)) return { error: "That animal is no longer in the book." }
   saveAnimalWebsiteFields(form, id)
   refresh()
   return { ok: true, message: "Website details saved in Herd Book. The farm site was not changed." }
@@ -79,7 +78,7 @@ export async function saveAnimalWebsite(form: FormData): Promise<ActionResult> {
 export async function publishAnimalAction(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
-  if (!getAnimalWeb(getDb(), id)) return { error: "That animal is no longer in the book." }
+  if (!await getAnimalWeb(await getDb(), id)) return { error: "That animal is no longer in the book." }
   saveAnimalWebsiteFields(form, id)
   try {
     await publishAnimal(id)
@@ -87,7 +86,7 @@ export async function publishAnimalAction(form: FormData): Promise<ActionResult>
     return { ok: true, message: "Published to the website." }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    getDb().prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    await (await getDb()).prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
     refresh()
     return { error: `Saved here. The website was not updated: ${message}` }
   }
@@ -117,8 +116,8 @@ export async function uploadWebsitePhoto(form: FormData): Promise<ActionResult> 
     return { error: error instanceof MmfError ? error.message : "That photo cannot be uploaded." }
   }
   const bytes = Buffer.from(await file.arrayBuffer())
-  const stored = savePhotoFile(kind, ownerId, file.name, bytes)
-  getDb()
+  const stored = await savePhotoFile(kind, ownerId, file.name, bytes)
+  await (await getDb())
     .prepare("INSERT INTO website_photos (kind, owner_id, filename, alt, mime, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(kind, ownerId, stored, text(form, "alt"), file.type || "image/jpeg", nowStamp())
   refresh()
@@ -128,31 +127,31 @@ export async function uploadWebsitePhoto(form: FormData): Promise<ActionResult> 
 export async function deleteWebsitePhoto(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "photo_id"))
-  const db = getDb()
-  const photo = db.prepare("SELECT * FROM website_photos WHERE id = ?").get(id) as
+  const db = await getDb()
+  const photo = await db.prepare("SELECT * FROM website_photos WHERE id = ?").get(id) as
     | { id: number; kind: string; owner_id: number; filename: string; remote_name: string | null }
     | undefined
   if (!photo) return { error: "That photo is already gone." }
   if (photo.remote_name) {
-    const owner = ownerSiteId(db, photo.kind, photo.owner_id)
+    const owner = await ownerSiteId(db, photo.kind, photo.owner_id)
     if (owner) {
       try {
         const collection = photo.kind === "animal" ? "animals" : photo.kind === "product" ? "products" : photo.kind === "favorite" ? "favorites" : "recipes"
-        await clientFromSettings().request("DELETE", `/${collection}/${encodeURIComponent(owner)}/photos/${encodeURIComponent(photo.remote_name)}`)
+        await (await clientFromSettings()).request("DELETE", `/${collection}/${encodeURIComponent(owner)}/photos/${encodeURIComponent(photo.remote_name)}`)
       } catch (error) {
         return { error: error instanceof Error ? error.message : "The website photo was not removed." }
       }
     }
   }
-  fs.rmSync(path.join(uploadDir(photo.kind, photo.owner_id), photo.filename), { force: true })
-  db.prepare("DELETE FROM website_photos WHERE id = ?").run(id)
+  await deletePhotoFile(photo.kind, photo.owner_id, photo.filename)
+  await db.prepare("DELETE FROM website_photos WHERE id = ?").run(id)
   refresh()
   return { ok: true, message: "Photo removed." }
 }
 
-function ownerSiteId(db: ReturnType<typeof getDb>, kind: string, ownerId: number): string | null {
+async function ownerSiteId(db: AsyncDb, kind: string, ownerId: number): Promise<string | null> {
   const table = kind === "animal" ? "animals" : kind === "product" ? "farm_products" : kind === "favorite" ? "farm_favorites" : "farm_recipes"
-  const row = db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(ownerId) as { website_id: string | null } | undefined
+  const row = await db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(ownerId) as { website_id: string | null } | undefined
   return row?.website_id ?? null
 }
 
@@ -169,7 +168,7 @@ export async function linkWebsiteAnimalsAction(): Promise<ActionResult> {
 
 async function linkAnimals() {
   const { linkAnimalsFromWebsite } = await import("./mmf-sync")
-  return linkAnimalsFromWebsite()
+  return await linkAnimalsFromWebsite()
 }
 
 export async function importWebsiteCollection(form: FormData): Promise<ActionResult> {
@@ -178,8 +177,8 @@ export async function importWebsiteCollection(form: FormData): Promise<ActionRes
   if (kind !== "product" && kind !== "favorite" && kind !== "recipe") return { error: "Choose products, favorites, or recipes." }
   const pathName = kind === "product" ? "/products" : kind === "favorite" ? "/favorites" : "/recipes"
   try {
-    const rows = (await clientFromSettings().request("GET", pathName)) as SiteProduct[] | SiteFavorite[] | SiteRecipe[]
-    const added = importCollection(getDb(), kind, Array.isArray(rows) ? rows : [])
+    const rows = (await (await clientFromSettings()).request("GET", pathName)) as SiteProduct[] | SiteFavorite[] | SiteRecipe[]
+    const added = await importCollection(await getDb(), kind, Array.isArray(rows) ? rows : [])
     refresh()
     return { ok: true, message: `Imported ${added} ${kind}${added === 1 ? "" : "s"} into Herd Book. The website was not changed.` }
   } catch (error) {
@@ -190,7 +189,7 @@ export async function importWebsiteCollection(form: FormData): Promise<ActionRes
 export async function saveProduct(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = text(form, "id")
-  const db = getDb()
+  const db = await getDb()
   const fields = {
     category: text(form, "category") || "",
     name: text(form, "name") || "",
@@ -201,8 +200,8 @@ export async function saveProduct(form: FormData): Promise<ActionResult> {
     description: text(form, "description"),
   }
   if (!fields.name) return { error: "A product needs a name." }
-  if (id) db.prepare("UPDATE farm_products SET category=@category, name=@name, size=@size, price=@price, availability=@availability, sort_order=@sort_order, description=@description WHERE id=@id").run({ ...fields, id: Number(id) })
-  else db.prepare("INSERT INTO farm_products (category, name, size, price, availability, sort_order, description) VALUES (@category, @name, @size, @price, @availability, @sort_order, @description)").run(fields)
+  if (id) await db.prepare("UPDATE farm_products SET category=@category, name=@name, size=@size, price=@price, availability=@availability, sort_order=@sort_order, description=@description WHERE id=@id").run({ ...fields, id: Number(id) })
+  else await db.prepare("INSERT INTO farm_products (category, name, size, price, availability, sort_order, description) VALUES (@category, @name, @size, @price, @availability, @sort_order, @description)").run(fields)
   refresh()
   return { ok: true, message: "Product saved in Herd Book." }
 }
@@ -212,7 +211,7 @@ export async function publishProductAction(form: FormData): Promise<ActionResult
   const saved = await saveProduct(form)
   if ("error" in saved) return saved
   const id = Number(text(form, "id") || lastId("farm_products"))
-  const row = getDb().prepare("SELECT * FROM farm_products WHERE id = ?").get(id) as Record<string, unknown>
+  const row = await (await getDb()).prepare("SELECT * FROM farm_products WHERE id = ?").get(id) as Record<string, unknown>
   try {
     await publishRecord("product", id, {
       id: row.website_id || slugify(String(row.name)),
@@ -228,7 +227,7 @@ export async function publishProductAction(form: FormData): Promise<ActionResult
     return { ok: true, message: "Product published. The category must already exist on the site." }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    getDb().prepare("UPDATE farm_products SET sync_error = ? WHERE id = ?").run(message, id)
+    await (await getDb()).prepare("UPDATE farm_products SET sync_error = ? WHERE id = ?").run(message, id)
     return { error: `Saved here. The website was not updated: ${message}` }
   }
 }
@@ -255,9 +254,9 @@ export async function saveFavorite(form: FormData): Promise<ActionResult> {
     price_note: text(form, "price_note"),
   }
   if (!fields.name) return { error: "A favorite needs a name." }
-  const db = getDb()
-  if (id) db.prepare("UPDATE farm_favorites SET name=@name, category=@category, description=@description, link=@link, price_note=@price_note WHERE id=@id").run({ ...fields, id: Number(id) })
-  else db.prepare("INSERT INTO farm_favorites (name, category, description, link, price_note) VALUES (@name, @category, @description, @link, @price_note)").run(fields)
+  const db = await getDb()
+  if (id) await db.prepare("UPDATE farm_favorites SET name=@name, category=@category, description=@description, link=@link, price_note=@price_note WHERE id=@id").run({ ...fields, id: Number(id) })
+  else await db.prepare("INSERT INTO farm_favorites (name, category, description, link, price_note) VALUES (@name, @category, @description, @link, @price_note)").run(fields)
   refresh()
   return { ok: true, message: "Favorite saved in Herd Book." }
 }
@@ -267,7 +266,7 @@ export async function publishFavoriteAction(form: FormData): Promise<ActionResul
   const saved = await saveFavorite(form)
   if ("error" in saved) return saved
   const id = Number(text(form, "id") || lastId("farm_favorites"))
-  const row = getDb().prepare("SELECT * FROM farm_favorites WHERE id = ?").get(id) as Record<string, string | null>
+  const row = await (await getDb()).prepare("SELECT * FROM farm_favorites WHERE id = ?").get(id) as Record<string, string | null>
   try {
     await publishRecord("favorite", id, {
       id: row.website_id || slugify(row.name || "favorite"),
@@ -281,7 +280,7 @@ export async function publishFavoriteAction(form: FormData): Promise<ActionResul
     return { ok: true, message: "Favorite published." }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    getDb().prepare("UPDATE farm_favorites SET sync_error = ? WHERE id = ?").run(message, id)
+    await (await getDb()).prepare("UPDATE farm_favorites SET sync_error = ? WHERE id = ?").run(message, id)
     return { error: `Saved here. The website was not updated: ${message}` }
   }
 }
@@ -316,9 +315,9 @@ export async function saveRecipe(form: FormData): Promise<ActionResult> {
     date_published: text(form, "date_published"),
   }
   const id = text(form, "id")
-  const db = getDb()
-  if (id) db.prepare("UPDATE farm_recipes SET title=@title, slug=@slug, summary=@summary, prep_time=@prep_time, cook_time=@cook_time, servings=@servings, ingredients=@ingredients, steps=@steps, notes=@notes, tags=@tags, date_published=@date_published WHERE id=@id").run({ ...fields, id: Number(id) })
-  else db.prepare("INSERT INTO farm_recipes (title, slug, summary, prep_time, cook_time, servings, ingredients, steps, notes, tags, date_published) VALUES (@title, @slug, @summary, @prep_time, @cook_time, @servings, @ingredients, @steps, @notes, @tags, @date_published)").run(fields)
+  const db = await getDb()
+  if (id) await db.prepare("UPDATE farm_recipes SET title=@title, slug=@slug, summary=@summary, prep_time=@prep_time, cook_time=@cook_time, servings=@servings, ingredients=@ingredients, steps=@steps, notes=@notes, tags=@tags, date_published=@date_published WHERE id=@id").run({ ...fields, id: Number(id) })
+  else await db.prepare("INSERT INTO farm_recipes (title, slug, summary, prep_time, cook_time, servings, ingredients, steps, notes, tags, date_published) VALUES (@title, @slug, @summary, @prep_time, @cook_time, @servings, @ingredients, @steps, @notes, @tags, @date_published)").run(fields)
   refresh()
   return { ok: true, message: "Recipe saved in Herd Book." }
 }
@@ -328,7 +327,7 @@ export async function publishRecipeAction(form: FormData): Promise<ActionResult>
   const saved = await saveRecipe(form)
   if ("error" in saved) return saved
   const id = Number(text(form, "id") || lastId("farm_recipes"))
-  const row = getDb().prepare("SELECT * FROM farm_recipes WHERE id = ?").get(id) as Record<string, string | null>
+  const row = await (await getDb()).prepare("SELECT * FROM farm_recipes WHERE id = ?").get(id) as Record<string, string | null>
   const slug = row.slug || slugify(row.title || "recipe")
   try {
     await publishRecord("recipe", id, {
@@ -349,7 +348,7 @@ export async function publishRecipeAction(form: FormData): Promise<ActionResult>
     return { ok: true, message: `Recipe published. The page is recipe.html?id=${slug}.` }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    getDb().prepare("UPDATE farm_recipes SET sync_error = ? WHERE id = ?").run(message, id)
+    await (await getDb()).prepare("UPDATE farm_recipes SET sync_error = ? WHERE id = ?").run(message, id)
     return { error: `Saved here. The website was not updated: ${message}` }
   }
 }
@@ -365,14 +364,14 @@ export async function removeRecipeAction(form: FormData): Promise<ActionResult> 
   }
 }
 
-function lastId(table: string): number {
-  const row = getDb().prepare(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1`).get() as { id: number }
+async function lastId(table: string): Promise<number> {
+  const row = await (await getDb()).prepare(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1`).get() as { id: number }
   return row.id
 }
 
 export async function previewToSiteAnimal(id: number) {
   await requireUser()
-  const animal = getAnimalWeb(getDb(), id)
+  const animal = await getAnimalWeb(await getDb(), id)
   if (!animal) return null
-  return toSiteAnimal(getDb(), animal)
+  return await toSiteAnimal(await getDb(), animal)
 }

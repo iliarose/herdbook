@@ -1,6 +1,6 @@
 import fs from "fs"
 import path from "path"
-import type { HerdDatabase } from "./sqlite"
+import type { AsyncDb } from "./async-db"
 import { parseCalvingLayout } from "./calving-layout"
 import { NOTEBOOK_LOG } from "./seed-data"
 
@@ -40,7 +40,7 @@ export function notebookPath() {
   return path.join(process.cwd(), "data", "cow-records.txt")
 }
 
-export function seedFromNotebook(db: HerdDatabase, text = fs.readFileSync(notebookPath(), "utf8")) {
+export async function seedFromNotebook(db: AsyncDb, text = fs.readFileSync(notebookPath(), "utf8")) {
   const parsed = parseCalvingLayout(text)
   if (parsed.errors.length) {
     throw new Error(`Calving notebook could not be read:\n${parsed.errors.join("\n")}`)
@@ -142,7 +142,7 @@ export function seedFromNotebook(db: HerdDatabase, text = fs.readFileSync(notebo
   `)
   const ids = new Map<string, number>()
   for (const draft of drafts.values()) {
-    const result = insert.run({
+    const result = await insert.run({
       name: draft.name,
       sex: draft.sex,
       status: draft.status,
@@ -167,7 +167,7 @@ export function seedFromNotebook(db: HerdDatabase, text = fs.readFileSync(notebo
   for (const draft of drafts.values()) {
     const id = ids.get(draft.name.toLowerCase())
     if (!id) continue
-    link.run({
+    await link.run({
       id,
       dam_id: draft.damName ? ids.get(draft.damName.toLowerCase()) ?? null : null,
       sire_id: draft.sireName ? ids.get(draft.sireName.toLowerCase()) ?? null : null,
@@ -179,15 +179,15 @@ export function seedFromNotebook(db: HerdDatabase, text = fs.readFileSync(notebo
     const id = ids.get(row.dam.toLowerCase())
     if (!id) continue
     const yearText = row.year ? ` in ${row.year}` : ""
-    note.run(id, row.year, `No calf${yearText}.`)
+    await note.run(id, row.year, `No calf${yearText}.`)
   }
 
   for (const row of parsed.narratives) {
     const id = ids.get(row.name.toLowerCase())
     if (!id) continue
-    note.run(id, row.year, row.text)
+    await note.run(id, row.year, row.text)
     if (/charis/i.test(row.text)) {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO breedings (animal_id, bred_on, sire_name, notes, outcome)
         VALUES (?, NULL, 'Charis', ?, 'gave birth')
       `).run(
@@ -201,5 +201,5 @@ export function seedFromNotebook(db: HerdDatabase, text = fs.readFileSync(notebo
   const names = [...drafts.values()].map((draft) => draft.name).sort((a, b) => a.localeCompare(b))
   log.run("source", `${names.length} cattle from the notebook: ${names.join(", ")}.`)
   for (const entry of NOTEBOOK_LOG) log.run(entry.kind, entry.detail)
-  db.prepare("INSERT INTO meta (key, value) VALUES ('seeded', 'notebook-v2') ON CONFLICT(key) DO UPDATE SET value = 'notebook-v2'").run()
+  await db.prepare("INSERT INTO meta (key, value) VALUES ('seeded', 'notebook-v2') ON CONFLICT(key) DO UPDATE SET value = 'notebook-v2'").run()
 }

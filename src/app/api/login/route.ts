@@ -43,25 +43,25 @@ export async function POST(request: Request) {
   const next = safeNext(String(form.get("next") || "/"))
   const ip = clientIp(request.headers)
   if (!sessionSecret()) return back("secret", next)
-  if (loginBlocked(ip)) return back("rate", next)
+  if (await loginBlocked(ip)) return back("rate", next)
   const mode = String(form.get("mode") || "login")
   if (mode === "setup") {
-    if (passwordConfigured()) return back("configured", next)
+    if (await passwordConfigured()) return back("configured", next)
     const password = String(form.get("password") || "")
     const confirm = String(form.get("confirm") || "")
     if (password.length < 8) return back("short", next)
     if (password !== confirm) return back("mismatch", next)
-    savePasswordHash(password)
-    clearLoginFailures(ip)
+    await savePasswordHash(password)
+    await clearLoginFailures(ip)
     const session = await startSession()
     return signedIn(session.token, "/", request.headers)
   }
   const password = String(form.get("password") || "")
-  if (!passwordMatches(password)) {
-    recordLoginFailure(ip)
+  if (!await passwordMatches(password)) {
+    await recordLoginFailure(ip)
     return back("bad", next)
   }
-  clearLoginFailures(ip)
+  await clearLoginFailures(ip)
   const session = await startSession()
   return signedIn(session.token, next, request.headers)
 }

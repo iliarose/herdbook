@@ -3,7 +3,7 @@ import { WebsiteSettings } from "@/components/website-settings"
 import { halterEnabled, listSettings } from "@/lib/db"
 import { websiteSettings } from "@/lib/mmf-sync"
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
   return (
     <div className="grid gap-4">
       <div>
@@ -12,8 +12,8 @@ export default function SettingsPage() {
           Heat cycles start where you asked: cattle 21, sheep 17, goats 21, pigs 21, horses 21. Gestation and hoof interval are starting guesses, not from the calving notebook. A heat, breeding, or trim that already saved its own number keeps that number.
         </p>
       </div>
-      <SettingsForm settings={listSettings()} halterOn={halterEnabled()} />
-      <WebsiteSettings {...websiteSettings()} />
+      <SettingsForm settings={await listSettings()} halterOn={await halterEnabled()} />
+      <WebsiteSettings {...await websiteSettings()} />
       <p className="text-sm text-muted-foreground">
         Pigs often don’t need trims — lengthen that interval or ignore the reminder. Horse hooves here start at 42 days, about a six-week farrier visit. Cattle gestation starts at 283 days.
       </p>

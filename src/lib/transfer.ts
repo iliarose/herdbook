@@ -1,3 +1,4 @@
+import type { AsyncDb } from "./async-db"
 import { parseCsv, toCsv } from "./csv"
 import { isIsoDate } from "./dates"
 import {
@@ -100,8 +101,8 @@ function numOrNull(value: string | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-export function exportHerdCsv(): string {
-  const animals = listAnimals()
+export async function exportHerdCsv(): Promise<string> {
+  const animals = await listAnimals()
   const byId = new Map(animals.map((animal) => [animal.id, animal]))
   const rows: Record<string, string | number | null>[] = animals.map((animal) => ({
     record_type: "animal",
@@ -138,8 +139,8 @@ export function exportHerdCsv(): string {
   return toCsv(rows)
 }
 
-export function exportRecordsCsv(): string {
-  const animals = new Map(listAnimals().map((animal) => [animal.id, animal]))
+export async function exportRecordsCsv(): Promise<string> {
+  const animals = new Map((await listAnimals()).map((animal) => [animal.id, animal]))
   const rows: Record<string, string | number | null>[] = []
   const base = (animalId: number) => {
     const animal = animals.get(animalId)
@@ -148,7 +149,7 @@ export function exportRecordsCsv(): string {
       species: animal?.species ?? "",
     }
   }
-  for (const row of listTreatments()) {
+  for (const row of await listTreatments()) {
     rows.push({
       record_type: "treatment",
       ...base(row.animal_id),
@@ -160,7 +161,7 @@ export function exportRecordsCsv(): string {
       withdrawal_date: row.withdrawal_date,
     })
   }
-  for (const row of listVaccines()) {
+  for (const row of await listVaccines()) {
     rows.push({
       record_type: "vaccine",
       ...base(row.animal_id),
@@ -169,7 +170,7 @@ export function exportRecordsCsv(): string {
       event_notes: row.notes,
     })
   }
-  for (const row of listHeats()) {
+  for (const row of await listHeats()) {
     rows.push({
       record_type: "heat",
       ...base(row.animal_id),
@@ -178,7 +179,7 @@ export function exportRecordsCsv(): string {
       event_notes: row.notes,
     })
   }
-  for (const row of listBreedings()) {
+  for (const row of await listBreedings()) {
     rows.push({
       record_type: "breeding",
       ...base(row.animal_id),
@@ -189,7 +190,7 @@ export function exportRecordsCsv(): string {
       outcome: row.outcome,
     })
   }
-  for (const row of listHooves()) {
+  for (const row of await listHooves()) {
     rows.push({
       record_type: "hoof",
       ...base(row.animal_id),
@@ -198,7 +199,7 @@ export function exportRecordsCsv(): string {
       event_notes: row.notes,
     })
   }
-  for (const row of listNotes()) {
+  for (const row of await listNotes()) {
     const animal = row.animal_id ? animals.get(row.animal_id) : undefined
     rows.push({
       record_type: "note",
@@ -218,9 +219,9 @@ export function exportRecordsCsv(): string {
   return toCsv(normalized)
 }
 
-function resolveParent(name: string | null, species: Species, warnings: string[], label: string) {
+async function resolveParent(name: string | null, species: Species, warnings: string[], label: string) {
   if (!name) return { id: null as number | null, name: null as string | null }
-  const matches = findAnimalsByName(name, species)
+  const matches = await findAnimalsByName(name, species)
   if (matches.length === 1) return { id: matches[0].id, name: matches[0].name }
   if (matches.length > 1) {
     warnings.push(`${label} "${name}" matches more than one ${species}, so it was left as typed text.`)
@@ -228,7 +229,7 @@ function resolveParent(name: string | null, species: Species, warnings: string[]
   return { id: null, name }
 }
 
-export function importHerdCsv(text: string): ImportResult {
+export async function importHerdCsv(text: string): Promise<ImportResult> {
   const records = parseCsv(text)
   const result: ImportResult = {
     animalsCreated: 0,
@@ -242,7 +243,7 @@ export function importHerdCsv(text: string): ImportResult {
     return result
   }
 
-  const db = getDb()
+  const db = await getDb()
   const now = nowStamp()
   const animalRows = records.filter((row) => (row.record_type || "animal").trim().toLowerCase() === "animal" || !row.record_type)
   const eventRows = records.filter((row) => {
@@ -250,7 +251,7 @@ export function importHerdCsv(text: string): ImportResult {
     return type && type !== "animal"
   })
 
-  const applyAnimals = db.transaction(() => {
+  const applyAnimals = db.transaction(async () => {
     for (const row of animalRows) {
       const name = blank(row.name)
       const speciesRaw = blank(row.species)?.toLowerCase()
@@ -259,7 +260,7 @@ export function importHerdCsv(text: string): ImportResult {
         continue
       }
       const species = speciesRaw
-      const matches = findAnimalsByName(name, species)
+      const matches = await findAnimalsByName(name, species)
       if (matches.length > 1) {
         result.warnings.push(`Skipped ${name} (${species}) because more than one animal has that name.`)
         continue
@@ -311,7 +312,7 @@ export function importHerdCsv(text: string): ImportResult {
         updated_at: now,
       }
       if (matches.length === 1) {
-        db.prepare(`
+        await db.prepare(`
           UPDATE animals SET
             name=@name, tag=@tag, sex=@sex, breed=@breed, registered=@registered,
             association=@association, registration_number=@registration_number, birth_date=@birth_date,
@@ -326,7 +327,7 @@ export function importHerdCsv(text: string): ImportResult {
         `).run({ ...fields, id: matches[0].id })
         result.animalsUpdated++
       } else {
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO animals (
             name, tag, species, sex, breed, registered, association, registration_number,
             birth_date, birth_height_in, birth_weight, color_notes,
@@ -345,22 +346,22 @@ export function importHerdCsv(text: string): ImportResult {
       }
     }
 
-    const everyone = listAnimals()
+    const everyone = await listAnimals()
     for (const animal of everyone) {
-      const sire = resolveParent(animal.sire_name, animal.species, result.warnings, `${animal.name} sire`)
-      const dam = resolveParent(animal.dam_name, animal.species, result.warnings, `${animal.name} dam`)
+      const sire = await resolveParent(animal.sire_name, animal.species, result.warnings, `${animal.name} sire`)
+      const dam = await resolveParent(animal.dam_name, animal.species, result.warnings, `${animal.name} dam`)
       const sireId = sire.id === animal.id ? null : sire.id
       const damId = dam.id === animal.id ? null : dam.id
-      db.prepare(`
+      await db.prepare(`
         UPDATE animals
         SET sire_animal_id = ?, sire_name = ?, dam_animal_id = ?, dam_name = ?
         WHERE id = ?
       `).run(sireId, sire.name ?? animal.sire_name, damId, dam.name ?? animal.dam_name, animal.id)
     }
   })
-  applyAnimals()
+  await applyAnimals()
 
-  const applyEvents = db.transaction(() => {
+  const applyEvents = db.transaction(async () => {
     for (const row of eventRows) {
       const type = row.record_type.trim().toLowerCase()
       const name = blank(row.name)
@@ -369,28 +370,28 @@ export function importHerdCsv(text: string): ImportResult {
         result.warnings.push(`Skipped a ${type} row because the animal name and species are required.`)
         continue
       }
-      const matches = findAnimalsByName(name, speciesRaw)
+      const matches = await findAnimalsByName(name, speciesRaw)
       if (matches.length !== 1) {
         result.warnings.push(`Skipped a ${type} for ${name}: ${matches.length === 0 ? "no matching animal" : "more than one match"}.`)
         continue
       }
       const animal = matches[0]
-      const created = insertEvent(db, type, animal, row, result)
+      const created = await insertEvent(db, type, animal, row, result)
       if (created) result.eventsCreated++
       else result.eventsSkipped++
     }
   })
-  applyEvents()
+  await applyEvents()
   return result
 }
 
-function insertEvent(
-  db: ReturnType<typeof getDb>,
+async function insertEvent(
+  db: AsyncDb,
   type: string,
   animal: Animal,
   row: Record<string, string>,
   result: ImportResult,
-): boolean {
+): Promise<boolean> {
   if (type === "treatment") {
     const eventName = blank(row.event_name)
     const eventDate = dateOrWarn(blank(row.event_date), `Treatment date for ${animal.name}`, result)
@@ -399,12 +400,12 @@ function insertEvent(
       return false
     }
     const dose = blank(row.dose)
-    const existing = db
+    const existing = await db
       .prepare("SELECT id FROM treatments WHERE animal_id = ? AND name = ? AND given_on = ? AND ifnull(dose, '') = ifnull(?, '')")
       .get(animal.id, eventName, eventDate, dose)
     if (existing) return false
       const withdrawal = dateOrWarn(blank(row.withdrawal_date), `Withdrawal date for ${animal.name}`, result)
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO treatments (animal_id, name, dose, given_on, route, notes, withdrawal_date)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(animal.id, eventName, dose, eventDate, blank(row.route), blank(row.event_notes), withdrawal)
@@ -417,9 +418,9 @@ function insertEvent(
       if (!eventName || !blank(row.event_date)) result.warnings.push(`Vaccine for ${animal.name} needs a name and a date.`)
       return false
     }
-    const existing = db.prepare("SELECT id FROM vaccines WHERE animal_id = ? AND name = ? AND given_on = ?").get(animal.id, eventName, eventDate)
+    const existing = await db.prepare("SELECT id FROM vaccines WHERE animal_id = ? AND name = ? AND given_on = ?").get(animal.id, eventName, eventDate)
     if (existing) return false
-    db.prepare("INSERT INTO vaccines (animal_id, name, given_on, notes) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO vaccines (animal_id, name, given_on, notes) VALUES (?, ?, ?, ?)").run(
       animal.id,
       eventName,
       eventDate,
@@ -433,10 +434,10 @@ function insertEvent(
       if (!blank(row.event_date)) result.warnings.push(`Heat for ${animal.name} needs a date.`)
       return false
     }
-    const existing = db.prepare("SELECT id FROM heats WHERE animal_id = ? AND observed_on = ?").get(animal.id, eventDate)
+    const existing = await db.prepare("SELECT id FROM heats WHERE animal_id = ? AND observed_on = ?").get(animal.id, eventDate)
     if (existing) return false
-    const cycle = numOrNull(row.cycle_days) ?? settingFor(animal.species).cycle_days
-    db.prepare("INSERT INTO heats (animal_id, observed_on, cycle_days, notes) VALUES (?, ?, ?, ?)").run(
+    const cycle = numOrNull(row.cycle_days) ?? (await settingFor(animal.species)).cycle_days
+    await db.prepare("INSERT INTO heats (animal_id, observed_on, cycle_days, notes) VALUES (?, ?, ?, ?)").run(
       animal.id,
       eventDate,
       cycle,
@@ -450,15 +451,15 @@ function insertEvent(
     if (rawDate && !eventDate) return false
     const sire = blank(row.sire_of_breeding)
     const notes = blank(row.event_notes)
-    const existing = db
+    const existing = await db
       .prepare(`
         SELECT id FROM breedings
         WHERE animal_id = ? AND ifnull(bred_on, '') = ifnull(?, '') AND ifnull(sire_name, '') = ifnull(?, '') AND ifnull(notes, '') = ifnull(?, '')
       `)
       .get(animal.id, eventDate, sire, notes)
     if (existing) return false
-    const linked = sire ? resolveParent(sire, animal.species, result.warnings, `${animal.name} breeding sire`) : { id: null, name: null }
-    db.prepare(`
+    const linked = sire ? await resolveParent(sire, animal.species, result.warnings, `${animal.name} breeding sire`) : { id: null, name: null }
+    await db.prepare(`
       INSERT INTO breedings (animal_id, bred_on, sire_animal_id, sire_name, gestation_days, notes, outcome)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -478,10 +479,10 @@ function insertEvent(
       if (!blank(row.event_date)) result.warnings.push(`Hoof trim for ${animal.name} needs a date.`)
       return false
     }
-    const existing = db.prepare("SELECT id FROM hoof_trims WHERE animal_id = ? AND trimmed_on = ?").get(animal.id, eventDate)
+    const existing = await db.prepare("SELECT id FROM hoof_trims WHERE animal_id = ? AND trimmed_on = ?").get(animal.id, eventDate)
     if (existing) return false
-    const interval = numOrNull(row.interval_days) ?? settingFor(animal.species).hoof_interval_days
-    db.prepare("INSERT INTO hoof_trims (animal_id, trimmed_on, interval_days, notes) VALUES (?, ?, ?, ?)").run(
+    const interval = numOrNull(row.interval_days) ?? (await settingFor(animal.species)).hoof_interval_days
+    await db.prepare("INSERT INTO hoof_trims (animal_id, trimmed_on, interval_days, notes) VALUES (?, ?, ?, ?)").run(
       animal.id,
       eventDate,
       interval,
@@ -496,11 +497,11 @@ function insertEvent(
       return false
     }
     const year = numOrNull(row.year)
-    const existing = db
+    const existing = await db
       .prepare("SELECT id FROM herd_notes WHERE animal_id = ? AND note = ? AND ifnull(year, -1) = ifnull(?, -1)")
       .get(animal.id, note, year)
     if (existing) return false
-    db.prepare("INSERT INTO herd_notes (animal_id, year, note, source) VALUES (?, ?, ?, 'csv')").run(animal.id, year, note)
+    await db.prepare("INSERT INTO herd_notes (animal_id, year, note, source) VALUES (?, ?, ?, 'csv')").run(animal.id, year, note)
     return true
   }
   result.warnings.push(`Unknown record type "${type}".`)
@@ -509,18 +510,18 @@ function insertEvent(
 
 export type NotebookCommit = ImportResult & { notesAdded: number }
 
-function upsertCattle(db: ReturnType<typeof getDb>, name: string, sexIfNew: "female" | "male" | "unknown", now: string): Animal {
-  const matches = findAnimalsByName(name, "cattle")
+async function upsertCattle(db: AsyncDb, name: string, sexIfNew: "female" | "male" | "unknown", now: string): Promise<Animal> {
+  const matches = await findAnimalsByName(name, "cattle")
   if (matches.length === 1) return matches[0]
   if (matches.length > 1) return matches[0]
-  const result = db.prepare(`
+  const result = await db.prepare(`
     INSERT INTO animals (name, species, sex, status, created_at, updated_at)
     VALUES (?, 'cattle', ?, 'active', ?, ?)
   `).run(name, sexIfNew, now, now)
-  return findAnimalsByName(name, "cattle").find((animal) => animal.id === Number(result.lastInsertRowid)) as Animal
+  return (await findAnimalsByName(name, "cattle")).find((animal) => animal.id === Number(result.lastInsertRowid)) as Animal
 }
 
-export function importNotebook(text: string, addUnknownSires: boolean): NotebookCommit {
+export async function importNotebook(text: string, addUnknownSires: boolean): Promise<NotebookCommit> {
   const parsed = parseNotebook(text)
   const result: NotebookCommit = {
     animalsCreated: 0,
@@ -530,23 +531,23 @@ export function importNotebook(text: string, addUnknownSires: boolean): Notebook
     notesAdded: 0,
     warnings: [...parsed.errors],
   }
-  const db = getDb()
+  const db = await getDb()
   const now = nowStamp()
-  const before = new Set(listAnimals().map((animal) => animal.id))
+  const before = new Set((await listAnimals()).map((animal) => animal.id))
 
-  const run = db.transaction(() => {
+  const run = db.transaction(async () => {
     for (const row of parsed.rows) {
       for (const warning of row.warnings) result.warnings.push(`Line ${row.line}: ${warning}`)
       if (row.kind === "no-calf") {
-        const dam = upsertCattle(db, row.dam, "female", now)
+        const dam = await upsertCattle(db, row.dam, "female", now)
         const note = row.year
           ? `No calf in ${row.year}.`
           : "No calf recorded for a year that was not labeled."
-        const existing = db
+        const existing = await db
           .prepare("SELECT id FROM herd_notes WHERE animal_id = ? AND note = ? AND ifnull(year, -1) = ifnull(?, -1)")
           .get(dam.id, note, row.year)
         if (!existing) {
-          db.prepare("INSERT INTO herd_notes (animal_id, year, note, source) VALUES (?, ?, ?, 'notebook')").run(dam.id, row.year, note)
+          await db.prepare("INSERT INTO herd_notes (animal_id, year, note, source) VALUES (?, ?, ?, 'notebook')").run(dam.id, row.year, note)
           result.notesAdded++
         }
         continue
@@ -554,48 +555,48 @@ export function importNotebook(text: string, addUnknownSires: boolean): Notebook
       applyCalfRow(db, row, addUnknownSires, now, result)
     }
   })
-  run()
+  await run()
 
-  const after = listAnimals()
+  const after = await listAnimals()
   for (const animal of after) {
     if (!before.has(animal.id)) result.animalsCreated++
   }
   return result
 }
 
-function applyCalfRow(
-  db: ReturnType<typeof getDb>,
+async function applyCalfRow(
+  db: AsyncDb,
   row: NotebookRow,
   addUnknownSires: boolean,
   now: string,
   result: NotebookCommit,
 ) {
   if (!row.calf) return
-  const dam = upsertCattle(db, row.dam, "female", now)
+  const dam = await upsertCattle(db, row.dam, "female", now)
   let sireId: number | null = null
   let sireName: string | null = row.sire
   if (row.sire) {
-    const matches = findAnimalsByName(row.sire, "cattle")
+    const matches = await findAnimalsByName(row.sire, "cattle")
     if (matches.length === 1) {
       sireId = matches[0].id
       sireName = matches[0].name
     } else if (matches.length > 1) {
       result.warnings.push(`Line ${row.line}: more than one ${row.sire}, so the sire was left as text.`)
     } else if (addUnknownSires) {
-      const created = upsertCattle(db, row.sire, "male", now)
+      const created = await upsertCattle(db, row.sire, "male", now)
       sireId = created.id
       sireName = created.name
     }
   }
 
-  const existing = findAnimalsByName(row.calf, "cattle")
+  const existing = await findAnimalsByName(row.calf, "cattle")
   if (existing.length > 1) {
     result.warnings.push(`Line ${row.line}: more than one ${row.calf}, so that calf was skipped.`)
     return
   }
   if (existing.length === 1) {
     const calf = existing[0]
-    db.prepare(`
+    await db.prepare(`
       UPDATE animals SET
         birth_date = COALESCE(birth_date, @birth_date),
         birth_height_in = COALESCE(birth_height_in, @birth_height_in),
@@ -619,7 +620,7 @@ function applyCalfRow(
     return
   }
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO animals (
       name, species, sex, birth_date, birth_height_in, dam_animal_id, dam_name, sire_animal_id, sire_name,
       created_at, updated_at

@@ -9,7 +9,7 @@ export const runtime = "nodejs"
 export async function POST(request: Request) {
   const jar = await cookies()
   const parsed = await verifyToken(jar.get(COOKIE_NAME)?.value, sessionSecret())
-  if (parsed) endSession(parsed.sid)
+  if (parsed) await endSession(parsed.sid)
   const response = new NextResponse(null, { status: 303, headers: { Location: "/login" } })
   response.cookies.set(COOKIE_NAME, "", {
     httpOnly: true,

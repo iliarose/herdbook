@@ -25,26 +25,26 @@ import type { Animal } from "@/lib/types"
 
 export default async function AnimalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const animal = getAnimal(Number(id))
+  const animal = await getAnimal(Number(id))
   if (!animal) notFound()
-  const herd = listAnimals()
+  const herd = await listAnimals()
   const today = todayISO()
-  const heats = listHeats(animal.id)
-  const breedings = listBreedings(animal.id)
-  const hooves = listHooves(animal.id)
-  const treatments = listTreatments(animal.id)
-  const vaccines = listVaccines(animal.id)
-  const notes = listNotes(animal.id)
-  const setting = settingFor(animal.species)
+  const heats = await listHeats(animal.id)
+  const breedings = await listBreedings(animal.id)
+  const hooves = await listHooves(animal.id)
+  const treatments = await listTreatments(animal.id)
+  const vaccines = await listVaccines(animal.id)
+  const notes = await listNotes(animal.id)
+  const setting = await settingFor(animal.species)
   const agenda = buildAgenda({
     animals: [animal],
     heats,
     breedings,
     hooves,
     treatments,
-    settings: listSettings(),
+    settings: await listSettings(),
     today,
-    halterEnabled: halterEnabled() && animal.sex === "female",
+    halterEnabled: await halterEnabled() && animal.sex === "female",
   })
   const forecast = [...agenda.overdue, ...agenda.upcoming]
   const labels = PARENT_LABELS[animal.species]
@@ -88,10 +88,10 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         <Fact label="Association" value={animal.association || "Not recorded"} />
         <Fact label="Registration number" value={animal.registration_number || "Not recorded"} />
         <Fact label="Color" value={animal.color_notes || "Not recorded"} />
-        {halterEnabled() && animal.sex === "female" ? <Fact label="Halter" value={halterLabel(animal.halter_status)} /> : null}
+        {await halterEnabled() && animal.sex === "female" ? <Fact label="Halter" value={halterLabel(animal.halter_status)} /> : null}
       </dl>
 
-      {getAnimalWeb(getDb(), animal.id) ? <WebsitePanel animal={getAnimalWeb(getDb(), animal.id)!} /> : null}
+      {(await getAnimalWeb(await getDb(), animal.id)) ? <WebsitePanel animal={(await getAnimalWeb(await getDb(), animal.id))!} /> : null}
 
       <SalePanel
         id={animal.id}

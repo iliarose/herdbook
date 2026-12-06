@@ -1,7 +1,6 @@
-import fs from "fs"
-import path from "path"
-import type { HerdDatabase } from "./sqlite"
+import type { AsyncDb } from "./async-db"
 import { getDb, nowStamp } from "./db"
+import { readPhotoFile } from "./photos"
 import {
   createMmfClient,
   heightText,
@@ -34,10 +33,11 @@ export type AnimalWeb = Animal & {
 
 const DEFAULT_BASE = "https://minimintfarm.com/api"
 
-export function websiteSettings(db: HerdDatabase = getDb()) {
-  const base = meta(db, "mmf_base_url") || process.env.MMF_API_BASE || DEFAULT_BASE
+export async function websiteSettings(db?: AsyncDb) {
+  db = db ?? (await getDb())
+  const base = (await meta(db, "mmf_base_url")) || process.env.MMF_API_BASE || DEFAULT_BASE
   const envKey = process.env.MMF_API_KEY?.trim() || ""
-  const savedKey = meta(db, "mmf_api_key") || ""
+  const savedKey = (await meta(db, "mmf_api_key")) || ""
   return {
     baseUrl: base,
     hasKey: Boolean(envKey || savedKey),
@@ -45,24 +45,25 @@ export function websiteSettings(db: HerdDatabase = getDb()) {
   }
 }
 
-export function saveWebsiteSettings(db: HerdDatabase, baseUrl: string, apiKey: string | null) {
-  setMeta(db, "mmf_base_url", baseUrl.trim() || DEFAULT_BASE)
-  if (apiKey && apiKey.trim()) setMeta(db, "mmf_api_key", apiKey.trim())
+export async function saveWebsiteSettings(db: AsyncDb, baseUrl: string, apiKey: string | null) {
+  await setMeta(db, "mmf_base_url", baseUrl.trim() || DEFAULT_BASE)
+  if (apiKey && apiKey.trim()) await setMeta(db, "mmf_api_key", apiKey.trim())
 }
 
-function meta(db: HerdDatabase, key: string): string {
-  const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined
+async function meta(db: AsyncDb, key: string): Promise<string> {
+  const row = await db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined
   return row?.value ?? ""
 }
 
-function setMeta(db: HerdDatabase, key: string, value: string) {
-  db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value)
+async function setMeta(db: AsyncDb, key: string, value: string) {
+  await db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value)
 }
 
-export function clientFromSettings(db: HerdDatabase = getDb(), fetchImpl?: typeof fetch): MmfClient {
+export async function clientFromSettings(db?: AsyncDb, fetchImpl?: typeof fetch): Promise<MmfClient> {
+  db = db ?? (await getDb())
   const envKey = process.env.MMF_API_KEY?.trim() || ""
-  const apiKey = envKey || meta(db, "mmf_api_key")
-  const baseUrl = process.env.MMF_API_BASE?.trim() || meta(db, "mmf_base_url") || DEFAULT_BASE
+  const apiKey = envKey || (await meta(db, "mmf_api_key"))
+  const baseUrl = process.env.MMF_API_BASE?.trim() || (await meta(db, "mmf_base_url")) || DEFAULT_BASE
   return createMmfClient({ baseUrl, apiKey }, fetchImpl)
 }
 
@@ -83,8 +84,8 @@ function tagsOf(raw: string | null): string[] {
   }
 }
 
-export function offspringNames(db: HerdDatabase, animal: { id: number; name: string }): string {
-  const rows = db
+export async function offspringNames(db: AsyncDb, animal: { id: number; name: string }): Promise<string> {
+  const rows = await db
     .prepare(
       `SELECT name FROM animals
        WHERE id != ?
@@ -99,7 +100,7 @@ export function offspringNames(db: HerdDatabase, animal: { id: number; name: str
   return rows.map((row) => row.name).join(", ")
 }
 
-export function toSiteAnimal(db: HerdDatabase, animal: AnimalWeb): SiteAnimal {
+export async function toSiteAnimal(db: AsyncDb, animal: AnimalWeb): Promise<SiteAnimal> {
   const adult = animal.current_height_in
   const birth = animal.birth_height_in
   const heightKind = adult !== null && adult !== undefined ? "adult" : birth !== null && birth !== undefined ? "birth" : ""
@@ -116,7 +117,7 @@ export function toSiteAnimal(db: HerdDatabase, animal: AnimalWeb): SiteAnimal {
     registration: registrationLine(animal),
     dam: animal.dam_name || "",
     sire: animal.sire_name || "",
-    offspring: offspringNames(db, animal),
+    offspring: await offspringNames(db, animal),
     price: animal.website_price || "",
     status: (animal.website_status as SiteAnimal["status"]) || "herd",
     tags: tagsOf(animal.website_tags),
@@ -124,66 +125,69 @@ export function toSiteAnimal(db: HerdDatabase, animal: AnimalWeb): SiteAnimal {
   }
 }
 
-export function getAnimalWeb(db: HerdDatabase, id: number): AnimalWeb | undefined {
-  return db.prepare("SELECT * FROM animals WHERE id = ?").get(id) as AnimalWeb | undefined
+export async function getAnimalWeb(db: AsyncDb, id: number): Promise<AnimalWeb | undefined> {
+  return await db.prepare("SELECT * FROM animals WHERE id = ?").get(id) as AnimalWeb | undefined
 }
 
-export async function publishAnimal(id: number, client?: MmfClient, db: HerdDatabase = getDb()) {
-  const animal = getAnimalWeb(db, id)
+export async function publishAnimal(id: number, client?: MmfClient, db?: AsyncDb) {
+  db = db ?? (await getDb())
+  const animal = await getAnimalWeb(db, id)
   if (!animal) throw new MmfError("That animal is no longer in the book.", 0)
-  const api = client ?? clientFromSettings(db)
-  const payload = toSiteAnimal(db, animal)
+  const api = client ?? await clientFromSettings(db)
+  const payload = await toSiteAnimal(db, animal)
   if (animal.website_id) {
     await api.request("PUT", `/animals/${encodeURIComponent(animal.website_id)}`, payload)
   } else {
     await api.request("POST", "/animals", payload)
-    db.prepare("UPDATE animals SET website_id = ? WHERE id = ?").run(payload.id, id)
+    await db.prepare("UPDATE animals SET website_id = ? WHERE id = ?").run(payload.id, id)
   }
   await pushPendingPhotos(db, api, "animal", id, payload.id)
-  db.prepare("UPDATE animals SET website_published = 1, website_last_synced = ?, website_sync_error = NULL WHERE id = ?").run(nowStamp(), id)
+  await db.prepare("UPDATE animals SET website_published = 1, website_last_synced = ?, website_sync_error = NULL WHERE id = ?").run(nowStamp(), id)
 }
 
-export async function removeAnimalFromWebsite(id: number, client?: MmfClient, db: HerdDatabase = getDb()) {
-  const animal = getAnimalWeb(db, id)
+export async function removeAnimalFromWebsite(id: number, client?: MmfClient, db?: AsyncDb) {
+  db = db ?? (await getDb())
+  const animal = await getAnimalWeb(db, id)
   if (!animal?.website_id) {
-    db.prepare("UPDATE animals SET website_published = 0, website_sync_error = NULL WHERE id = ?").run(id)
+    await db.prepare("UPDATE animals SET website_published = 0, website_sync_error = NULL WHERE id = ?").run(id)
     return
   }
-  const api = client ?? clientFromSettings(db)
+  const api = client ?? await clientFromSettings(db)
   await api.request("DELETE", `/animals/${encodeURIComponent(animal.website_id)}`)
-  db.prepare(
+  await db.prepare(
     "UPDATE animals SET website_id = NULL, website_published = 0, website_last_synced = NULL, website_sync_error = NULL WHERE id = ?",
   ).run(id)
 }
 
-export async function syncSoldStatus(id: number, next: "sold" | string, client?: MmfClient, db: HerdDatabase = getDb()): Promise<string | null> {
-  const animal = getAnimalWeb(db, id)
+export async function syncSoldStatus(id: number, next: "sold" | string, client?: MmfClient, db?: AsyncDb): Promise<string | null> {
+  db = db ?? (await getDb())
+  const animal = await getAnimalWeb(db, id)
   if (!animal?.website_id) return null
-  const api = client ?? clientFromSettings(db)
+  const api = client ?? await clientFromSettings(db)
   if (next === "sold" && animal.website_status && animal.website_status !== "sold" && !animal.website_status_before_sale) {
-    db.prepare("UPDATE animals SET website_status_before_sale = ? WHERE id = ?").run(animal.website_status, id)
+    await db.prepare("UPDATE animals SET website_status_before_sale = ? WHERE id = ?").run(animal.website_status, id)
   }
   const restored = next === "sold" ? "sold" : animal.website_status_before_sale || next || "herd"
-  db.prepare("UPDATE animals SET website_status = ?, website_status_before_sale = CASE WHEN ? = 'sold' THEN website_status_before_sale ELSE NULL END WHERE id = ?").run(
+  await db.prepare("UPDATE animals SET website_status = ?, website_status_before_sale = CASE WHEN ? = 'sold' THEN website_status_before_sale ELSE NULL END WHERE id = ?").run(
     restored,
     next,
     id,
   )
   try {
-    const current = getAnimalWeb(db, id)!
-    const payload = toSiteAnimal(db, current)
+    const current = (await getAnimalWeb(db, id))!
+    const payload = await toSiteAnimal(db, current)
     await api.request("PUT", `/animals/${encodeURIComponent(current.website_id || payload.id)}`, payload)
-    db.prepare("UPDATE animals SET website_last_synced = ?, website_sync_error = NULL WHERE id = ?").run(nowStamp(), id)
+    await db.prepare("UPDATE animals SET website_last_synced = ?, website_sync_error = NULL WHERE id = ?").run(nowStamp(), id)
     return null
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website request failed"
-    db.prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    await db.prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
     return message
   }
 }
 
-export function applyAnimalLinks(db: HerdDatabase, remote: SiteAnimal[]): string[] {
-  const locals = db.prepare("SELECT id, name, website_id, website_status FROM animals").all() as {
+export async function applyAnimalLinks(db: AsyncDb, remote: SiteAnimal[]): Promise<string[]> {
+  const locals = await db.prepare("SELECT id, name, website_id, website_status FROM animals").all() as {
     id: number
     name: string
     website_id: string | null
@@ -202,48 +206,49 @@ export function applyAnimalLinks(db: HerdDatabase, remote: SiteAnimal[]): string
     }
     const local = matches[0]
     if (local.name.toLowerCase() === "hermonie") {
-      db.prepare("UPDATE animals SET name = 'Hermione' WHERE id = ?").run(local.id)
-      db.prepare("UPDATE animals SET dam_name = 'Hermione' WHERE lower(dam_name) = 'hermonie'").run()
-      db.prepare("UPDATE animals SET sire_name = 'Hermione' WHERE lower(sire_name) = 'hermonie'").run()
+      await db.prepare("UPDATE animals SET name = 'Hermione' WHERE id = ?").run(local.id)
+      await db.prepare("UPDATE animals SET dam_name = 'Hermione' WHERE lower(dam_name) = 'hermonie'").run()
+      await db.prepare("UPDATE animals SET sire_name = 'Hermione' WHERE lower(sire_name) = 'hermonie'").run()
       local.name = "Hermione"
       notes.push("Renamed Hermonie to Hermione to match the website spelling. The website record was not edited.")
     }
     if (!local.website_id) {
-      db.prepare(
+      await db.prepare(
         `UPDATE animals
          SET website_id = ?, website_published = 1, website_status = ?, website_price = ?, website_description = ?, website_tags = ?, website_last_synced = ?, website_sync_error = NULL
          WHERE id = ?`,
       ).run(site.id, site.status || "herd", site.price || "", site.description || "", JSON.stringify(site.tags || []), nowStamp(), local.id)
     } else {
-      db.prepare("UPDATE animals SET website_id = ?, website_published = 1, website_last_synced = ? WHERE id = ?").run(site.id, nowStamp(), local.id)
+      await db.prepare("UPDATE animals SET website_id = ?, website_published = 1, website_last_synced = ? WHERE id = ?").run(site.id, nowStamp(), local.id)
     }
     notes.push(`Linked ${local.name} to website id ${site.id} (${site.status}). The website was not changed.`)
   }
   return notes
 }
 
-export async function linkAnimalsFromWebsite(client?: MmfClient, db: HerdDatabase = getDb()) {
-  const api = client ?? clientFromSettings(db)
+export async function linkAnimalsFromWebsite(client?: MmfClient, db?: AsyncDb) {
+  db = db ?? (await getDb())
+  const api = client ?? await clientFromSettings(db)
   const remote = (await api.request("GET", "/animals")) as SiteAnimal[]
-  return applyAnimalLinks(db, Array.isArray(remote) ? remote : [])
+  return await applyAnimalLinks(db, Array.isArray(remote) ? remote : [])
 }
 
 type PhotoRow = { id: number; filename: string; alt: string | null; mime: string; remote_name: string | null }
 
-async function pushPendingPhotos(db: HerdDatabase, api: MmfClient, kind: string, ownerId: number, siteId: string) {
-  const photos = db
+async function pushPendingPhotos(db: AsyncDb, api: MmfClient, kind: string, ownerId: number, siteId: string) {
+  const photos = await db
     .prepare("SELECT * FROM website_photos WHERE kind = ? AND owner_id = ? AND remote_name IS NULL")
     .all(kind, ownerId) as PhotoRow[]
   for (const photo of photos) {
-    const file = path.join(uploadDir(kind, ownerId), photo.filename)
-    const bytes = fs.readFileSync(file)
+    const bytes = await readPhotoFile(kind, ownerId, photo.filename)
+    if (!bytes) continue
     const result = (await api.uploadPhoto(`/${collectionPath(kind)}/${encodeURIComponent(siteId)}/photos`, {
       bytes,
       filename: photo.filename,
       mime: photo.mime,
     }, photo.alt || undefined)) as { filename?: string; name?: string } | null
     const remote = result?.filename || result?.name || photo.filename
-    db.prepare("UPDATE website_photos SET remote_name = ? WHERE id = ?").run(remote, photo.id)
+    await db.prepare("UPDATE website_photos SET remote_name = ? WHERE id = ?").run(remote, photo.id)
   }
 }
 
@@ -254,8 +259,9 @@ function collectionPath(kind: string): string {
   return "recipes"
 }
 
-export function listPhotos(kind: string, ownerId: number, db: HerdDatabase = getDb()) {
-  return db.prepare("SELECT id, filename, alt, remote_name FROM website_photos WHERE kind = ? AND owner_id = ? ORDER BY id").all(kind, ownerId) as {
+export async function listPhotos(kind: string, ownerId: number, db?: AsyncDb) {
+  db = db ?? (await getDb())
+  return await db.prepare("SELECT id, filename, alt, remote_name FROM website_photos WHERE kind = ? AND owner_id = ? ORDER BY id").all(kind, ownerId) as {
     id: number
     filename: string
     alt: string | null
@@ -263,77 +269,68 @@ export function listPhotos(kind: string, ownerId: number, db: HerdDatabase = get
   }[]
 }
 
-export function uploadDir(kind: string, ownerId: number) {
-  return path.join(process.cwd(), "data", "uploads", kind, String(ownerId))
-}
-
-export function savePhotoFile(kind: string, ownerId: number, filename: string, bytes: Buffer) {
-  const dir = uploadDir(kind, ownerId)
-  fs.mkdirSync(dir, { recursive: true })
-  const safe = filename.replace(/[^a-zA-Z0-9._-]+/g, "-")
-  const stored = `${Date.now()}-${safe}`
-  fs.writeFileSync(path.join(dir, stored), bytes)
-  return stored
-}
+export { deletePhotoFile, readPhotoFile, savePhotoFile } from "./photos"
 
 export async function publishRecord(
   kind: "product" | "favorite" | "recipe",
   id: number,
   payload: Record<string, unknown>,
   client?: MmfClient,
-  db: HerdDatabase = getDb(),
+  db?: AsyncDb,
 ) {
+  db = db ?? (await getDb())
   const table = kind === "product" ? "farm_products" : kind === "favorite" ? "farm_favorites" : "farm_recipes"
-  const row = db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(id) as { website_id: string | null } | undefined
+  const row = await db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(id) as { website_id: string | null } | undefined
   if (!row) throw new MmfError("That record is gone.", 0)
-  const api = client ?? clientFromSettings(db)
+  const api = client ?? await clientFromSettings(db)
   const siteId = String(row.website_id || payload.id)
   if (row.website_id) await api.request("PUT", `/${collectionPath(kind)}/${encodeURIComponent(row.website_id)}`, { ...payload, id: row.website_id })
   else {
     await api.request("POST", `/${collectionPath(kind)}`, { ...payload, id: siteId })
-    db.prepare(`UPDATE ${table} SET website_id = ? WHERE id = ?`).run(siteId, id)
+    await db.prepare(`UPDATE ${table} SET website_id = ? WHERE id = ?`).run(siteId, id)
   }
   await pushPendingPhotos(db, api, kind, id, siteId)
-  db.prepare(`UPDATE ${table} SET last_synced = ?, sync_error = NULL WHERE id = ?`).run(nowStamp(), id)
+  await db.prepare(`UPDATE ${table} SET last_synced = ?, sync_error = NULL WHERE id = ?`).run(nowStamp(), id)
 }
 
-export async function removeRecord(kind: "product" | "favorite" | "recipe", id: number, client?: MmfClient, db: HerdDatabase = getDb()) {
+export async function removeRecord(kind: "product" | "favorite" | "recipe", id: number, client?: MmfClient, db?: AsyncDb) {
+  db = db ?? (await getDb())
   const table = kind === "product" ? "farm_products" : kind === "favorite" ? "farm_favorites" : "farm_recipes"
-  const row = db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(id) as { website_id: string | null } | undefined
+  const row = await db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(id) as { website_id: string | null } | undefined
   if (!row) return
   if (row.website_id) {
-    const api = client ?? clientFromSettings(db)
+    const api = client ?? await clientFromSettings(db)
     await api.request("DELETE", `/${collectionPath(kind)}/${encodeURIComponent(row.website_id)}`)
   }
-  db.prepare(`UPDATE ${table} SET website_id = NULL, last_synced = NULL, sync_error = NULL WHERE id = ?`).run(id)
+  await db.prepare(`UPDATE ${table} SET website_id = NULL, last_synced = NULL, sync_error = NULL WHERE id = ?`).run(id)
 }
 
-export function importCollection(db: HerdDatabase, kind: "product" | "favorite" | "recipe", rows: Array<SiteProduct | SiteFavorite | SiteRecipe>): number {
+export async function importCollection(db: AsyncDb, kind: "product" | "favorite" | "recipe", rows: Array<SiteProduct | SiteFavorite | SiteRecipe>): Promise<number> {
   let added = 0
   for (const row of rows) {
     if (kind === "product") {
       const item = row as SiteProduct
-      const existing = db.prepare("SELECT id FROM farm_products WHERE website_id = ?").get(item.id) as { id: number } | undefined
+      const existing = await db.prepare("SELECT id FROM farm_products WHERE website_id = ?").get(item.id) as { id: number } | undefined
       if (existing) continue
-      db.prepare(
+      await db.prepare(
         `INSERT INTO farm_products (website_id, category, name, size, price, availability, sort_order, description, last_synced)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(item.id, item.category || "", item.name || "", item.size || "", item.price || "", item.availability || "", Number(item.order) || 0, item.description || "", nowStamp())
       added++
     } else if (kind === "favorite") {
       const item = row as SiteFavorite
-      const existing = db.prepare("SELECT id FROM farm_favorites WHERE website_id = ?").get(item.id) as { id: number } | undefined
+      const existing = await db.prepare("SELECT id FROM farm_favorites WHERE website_id = ?").get(item.id) as { id: number } | undefined
       if (existing) continue
-      db.prepare(
+      await db.prepare(
         `INSERT INTO farm_favorites (website_id, name, category, description, link, price_note, last_synced)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).run(item.id, item.name || "", item.category || "", item.description || "", item.link || "", item.priceNote || "", nowStamp())
       added++
     } else {
       const item = row as SiteRecipe
-      const existing = db.prepare("SELECT id FROM farm_recipes WHERE website_id = ? OR slug = ?").get(item.id, item.slug || item.id) as { id: number } | undefined
+      const existing = await db.prepare("SELECT id FROM farm_recipes WHERE website_id = ? OR slug = ?").get(item.id, item.slug || item.id) as { id: number } | undefined
       if (existing) continue
-      db.prepare(
+      await db.prepare(
         `INSERT INTO farm_recipes (website_id, title, slug, summary, prep_time, cook_time, servings, ingredients, steps, notes, tags, date_published, last_synced)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
