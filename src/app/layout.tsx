@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next"
 import { Fraunces, Outfit } from "next/font/google"
+import { headers } from "next/headers"
 import { Shell } from "@/components/shell"
+import { requireUser } from "@/lib/auth"
 import "./globals.css"
 
 const sans = Outfit({
@@ -28,7 +30,9 @@ export const viewport: Viewport = {
 
 export const dynamic = "force-dynamic"
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const pathname = (await headers()).get("x-herdbook-pathname") || ""
+  if (pathname !== "/login") await requireUser()
   return (
     <html lang="en">
       <body className={`${sans.variable} ${heading.variable} antialiased`}>

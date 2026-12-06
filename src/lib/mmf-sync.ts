@@ -1,6 +1,6 @@
 import fs from "fs"
 import path from "path"
-import type Database from "better-sqlite3"
+import type { HerdDatabase } from "./sqlite"
 import { getDb, nowStamp } from "./db"
 import {
   createMmfClient,
@@ -34,7 +34,7 @@ export type AnimalWeb = Animal & {
 
 const DEFAULT_BASE = "https://minimintfarm.com/api"
 
-export function websiteSettings(db: Database.Database = getDb()) {
+export function websiteSettings(db: HerdDatabase = getDb()) {
   const base = meta(db, "mmf_base_url") || process.env.MMF_API_BASE || DEFAULT_BASE
   const envKey = process.env.MMF_API_KEY?.trim() || ""
   const savedKey = meta(db, "mmf_api_key") || ""
@@ -45,21 +45,21 @@ export function websiteSettings(db: Database.Database = getDb()) {
   }
 }
 
-export function saveWebsiteSettings(db: Database.Database, baseUrl: string, apiKey: string | null) {
+export function saveWebsiteSettings(db: HerdDatabase, baseUrl: string, apiKey: string | null) {
   setMeta(db, "mmf_base_url", baseUrl.trim() || DEFAULT_BASE)
   if (apiKey && apiKey.trim()) setMeta(db, "mmf_api_key", apiKey.trim())
 }
 
-function meta(db: Database.Database, key: string): string {
+function meta(db: HerdDatabase, key: string): string {
   const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined
   return row?.value ?? ""
 }
 
-function setMeta(db: Database.Database, key: string, value: string) {
+function setMeta(db: HerdDatabase, key: string, value: string) {
   db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value)
 }
 
-export function clientFromSettings(db: Database.Database = getDb(), fetchImpl?: typeof fetch): MmfClient {
+export function clientFromSettings(db: HerdDatabase = getDb(), fetchImpl?: typeof fetch): MmfClient {
   const envKey = process.env.MMF_API_KEY?.trim() || ""
   const apiKey = envKey || meta(db, "mmf_api_key")
   const baseUrl = process.env.MMF_API_BASE?.trim() || meta(db, "mmf_base_url") || DEFAULT_BASE
@@ -83,7 +83,7 @@ function tagsOf(raw: string | null): string[] {
   }
 }
 
-export function offspringNames(db: Database.Database, animal: { id: number; name: string }): string {
+export function offspringNames(db: HerdDatabase, animal: { id: number; name: string }): string {
   const rows = db
     .prepare(
       `SELECT name FROM animals
@@ -99,7 +99,7 @@ export function offspringNames(db: Database.Database, animal: { id: number; name
   return rows.map((row) => row.name).join(", ")
 }
 
-export function toSiteAnimal(db: Database.Database, animal: AnimalWeb): SiteAnimal {
+export function toSiteAnimal(db: HerdDatabase, animal: AnimalWeb): SiteAnimal {
   const adult = animal.current_height_in
   const birth = animal.birth_height_in
   const heightKind = adult !== null && adult !== undefined ? "adult" : birth !== null && birth !== undefined ? "birth" : ""
@@ -124,11 +124,11 @@ export function toSiteAnimal(db: Database.Database, animal: AnimalWeb): SiteAnim
   }
 }
 
-export function getAnimalWeb(db: Database.Database, id: number): AnimalWeb | undefined {
+export function getAnimalWeb(db: HerdDatabase, id: number): AnimalWeb | undefined {
   return db.prepare("SELECT * FROM animals WHERE id = ?").get(id) as AnimalWeb | undefined
 }
 
-export async function publishAnimal(id: number, client?: MmfClient, db: Database.Database = getDb()) {
+export async function publishAnimal(id: number, client?: MmfClient, db: HerdDatabase = getDb()) {
   const animal = getAnimalWeb(db, id)
   if (!animal) throw new MmfError("That animal is no longer in the book.", 0)
   const api = client ?? clientFromSettings(db)
@@ -143,7 +143,7 @@ export async function publishAnimal(id: number, client?: MmfClient, db: Database
   db.prepare("UPDATE animals SET website_published = 1, website_last_synced = ?, website_sync_error = NULL WHERE id = ?").run(nowStamp(), id)
 }
 
-export async function removeAnimalFromWebsite(id: number, client?: MmfClient, db: Database.Database = getDb()) {
+export async function removeAnimalFromWebsite(id: number, client?: MmfClient, db: HerdDatabase = getDb()) {
   const animal = getAnimalWeb(db, id)
   if (!animal?.website_id) {
     db.prepare("UPDATE animals SET website_published = 0, website_sync_error = NULL WHERE id = ?").run(id)
@@ -156,7 +156,7 @@ export async function removeAnimalFromWebsite(id: number, client?: MmfClient, db
   ).run(id)
 }
 
-export async function syncSoldStatus(id: number, next: "sold" | string, client?: MmfClient, db: Database.Database = getDb()): Promise<string | null> {
+export async function syncSoldStatus(id: number, next: "sold" | string, client?: MmfClient, db: HerdDatabase = getDb()): Promise<string | null> {
   const animal = getAnimalWeb(db, id)
   if (!animal?.website_id) return null
   const api = client ?? clientFromSettings(db)
@@ -182,7 +182,7 @@ export async function syncSoldStatus(id: number, next: "sold" | string, client?:
   }
 }
 
-export function applyAnimalLinks(db: Database.Database, remote: SiteAnimal[]): string[] {
+export function applyAnimalLinks(db: HerdDatabase, remote: SiteAnimal[]): string[] {
   const locals = db.prepare("SELECT id, name, website_id, website_status FROM animals").all() as {
     id: number
     name: string
@@ -222,7 +222,7 @@ export function applyAnimalLinks(db: Database.Database, remote: SiteAnimal[]): s
   return notes
 }
 
-export async function linkAnimalsFromWebsite(client?: MmfClient, db: Database.Database = getDb()) {
+export async function linkAnimalsFromWebsite(client?: MmfClient, db: HerdDatabase = getDb()) {
   const api = client ?? clientFromSettings(db)
   const remote = (await api.request("GET", "/animals")) as SiteAnimal[]
   return applyAnimalLinks(db, Array.isArray(remote) ? remote : [])
@@ -230,7 +230,7 @@ export async function linkAnimalsFromWebsite(client?: MmfClient, db: Database.Da
 
 type PhotoRow = { id: number; filename: string; alt: string | null; mime: string; remote_name: string | null }
 
-async function pushPendingPhotos(db: Database.Database, api: MmfClient, kind: string, ownerId: number, siteId: string) {
+async function pushPendingPhotos(db: HerdDatabase, api: MmfClient, kind: string, ownerId: number, siteId: string) {
   const photos = db
     .prepare("SELECT * FROM website_photos WHERE kind = ? AND owner_id = ? AND remote_name IS NULL")
     .all(kind, ownerId) as PhotoRow[]
@@ -254,7 +254,7 @@ function collectionPath(kind: string): string {
   return "recipes"
 }
 
-export function listPhotos(kind: string, ownerId: number, db: Database.Database = getDb()) {
+export function listPhotos(kind: string, ownerId: number, db: HerdDatabase = getDb()) {
   return db.prepare("SELECT id, filename, alt, remote_name FROM website_photos WHERE kind = ? AND owner_id = ? ORDER BY id").all(kind, ownerId) as {
     id: number
     filename: string
@@ -281,7 +281,7 @@ export async function publishRecord(
   id: number,
   payload: Record<string, unknown>,
   client?: MmfClient,
-  db: Database.Database = getDb(),
+  db: HerdDatabase = getDb(),
 ) {
   const table = kind === "product" ? "farm_products" : kind === "favorite" ? "farm_favorites" : "farm_recipes"
   const row = db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(id) as { website_id: string | null } | undefined
@@ -297,7 +297,7 @@ export async function publishRecord(
   db.prepare(`UPDATE ${table} SET last_synced = ?, sync_error = NULL WHERE id = ?`).run(nowStamp(), id)
 }
 
-export async function removeRecord(kind: "product" | "favorite" | "recipe", id: number, client?: MmfClient, db: Database.Database = getDb()) {
+export async function removeRecord(kind: "product" | "favorite" | "recipe", id: number, client?: MmfClient, db: HerdDatabase = getDb()) {
   const table = kind === "product" ? "farm_products" : kind === "favorite" ? "farm_favorites" : "farm_recipes"
   const row = db.prepare(`SELECT website_id FROM ${table} WHERE id = ?`).get(id) as { website_id: string | null } | undefined
   if (!row) return
@@ -308,7 +308,7 @@ export async function removeRecord(kind: "product" | "favorite" | "recipe", id: 
   db.prepare(`UPDATE ${table} SET website_id = NULL, last_synced = NULL, sync_error = NULL WHERE id = ?`).run(id)
 }
 
-export function importCollection(db: Database.Database, kind: "product" | "favorite" | "recipe", rows: Array<SiteProduct | SiteFavorite | SiteRecipe>): number {
+export function importCollection(db: HerdDatabase, kind: "product" | "favorite" | "recipe", rows: Array<SiteProduct | SiteFavorite | SiteRecipe>): number {
   let added = 0
   for (const row of rows) {
     if (kind === "product") {

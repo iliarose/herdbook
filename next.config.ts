@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["better-sqlite3"],
+  output: "standalone",
+  serverExternalPackages: ["sql.js"],
+  images: { unoptimized: true },
   devIndicators: { position: "top-right" },
 };
 

@@ -6,6 +6,8 @@ services:
     environment:
       DATABASE_PATH: /data/herd.sqlite
       PORT: "47231"
+      SESSION_SECRET: ${SESSION_SECRET:-local-docker-session-secret}
+      HERDBOOK_PASSWORD: ${HERDBOOK_PASSWORD:-}
     volumes:
       - herd-data:/data
     restart: unless-stopped

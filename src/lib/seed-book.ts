@@ -1,6 +1,6 @@
 import fs from "fs"
 import path from "path"
-import type Database from "better-sqlite3"
+import type { HerdDatabase } from "./sqlite"
 import { parseCalvingLayout } from "./calving-layout"
 import { NOTEBOOK_LOG } from "./seed-data"
 
@@ -40,7 +40,7 @@ export function notebookPath() {
   return path.join(process.cwd(), "data", "cow-records.txt")
 }
 
-export function seedFromNotebook(db: Database.Database, text = fs.readFileSync(notebookPath(), "utf8")) {
+export function seedFromNotebook(db: HerdDatabase, text = fs.readFileSync(notebookPath(), "utf8")) {
   const parsed = parseCalvingLayout(text)
   if (parsed.errors.length) {
     throw new Error(`Calving notebook could not be read:\n${parsed.errors.join("\n")}`)

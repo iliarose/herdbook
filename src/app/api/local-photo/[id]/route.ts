@@ -1,11 +1,14 @@
 import fs from "fs"
 import path from "path"
+import { NextResponse } from "next/server"
+import { currentSession } from "@/lib/auth"
 import { getDb } from "@/lib/db"
 import { uploadDir } from "@/lib/mmf-sync"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!(await currentSession())) return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   const { id } = await context.params
   const photo = getDb().prepare("SELECT kind, owner_id, filename, mime FROM website_photos WHERE id = ?").get(Number(id)) as
     | { kind: string; owner_id: number; filename: string; mime: string }

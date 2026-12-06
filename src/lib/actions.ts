@@ -1,5 +1,6 @@
 "use server"
 
+import { requireUser } from "./auth"
 import { revalidatePath } from "next/cache"
 import { isIsoDate } from "./dates"
 import {
@@ -59,6 +60,7 @@ const A2 = new Set(["A2/A2", "A1/A2", "A1/A1", "untested"])
 const POLLED = new Set(["PP", "Pp", "pp", "untested"])
 
 export async function saveAnimal(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const idRaw = text(form, "id")
   const id = idRaw ? Number(idRaw) : null
   const name = text(form, "name")
@@ -183,6 +185,7 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
 }
 
 export async function markSold(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const id = Number(text(form, "id"))
   const animal = getAnimal(id)
   if (!animal) return { error: "That animal is no longer in the book." }
@@ -211,6 +214,7 @@ export async function markSold(form: FormData): Promise<ActionResult> {
 }
 
 export async function undoSale(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const id = Number(text(form, "id"))
   const animal = getAnimal(id)
   if (!animal) return { error: "That animal is no longer in the book." }
@@ -239,6 +243,7 @@ export async function undoSale(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteAnimal(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const id = Number(text(form, "id"))
   const animal = getAnimal(id)
   if (!animal) return { error: "That animal is already gone." }
@@ -261,6 +266,7 @@ function animalOrError(form: FormData): { id: number } | { error: string } {
 }
 
 export async function saveTreatment(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   const name = text(form, "name")
@@ -289,6 +295,7 @@ export async function saveTreatment(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteTreatment(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   getDb().prepare("DELETE FROM treatments WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
@@ -297,6 +304,7 @@ export async function deleteTreatment(form: FormData): Promise<ActionResult> {
 }
 
 export async function saveVaccine(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   const name = text(form, "name")
@@ -326,6 +334,7 @@ export async function saveVaccine(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteVaccine(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   getDb().prepare("DELETE FROM vaccines WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
@@ -334,6 +343,7 @@ export async function deleteVaccine(form: FormData): Promise<ActionResult> {
 }
 
 export async function saveHeat(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animalRow = animalOrError(form)
   if ("error" in animalRow) return animalRow
   const animal = getAnimal(animalRow.id)!
@@ -366,6 +376,7 @@ export async function saveHeat(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteHeat(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   getDb().prepare("DELETE FROM heats WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
@@ -374,6 +385,7 @@ export async function deleteHeat(form: FormData): Promise<ActionResult> {
 }
 
 export async function saveBreeding(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animalRow = animalOrError(form)
   if ("error" in animalRow) return animalRow
   const animal = getAnimal(animalRow.id)!
@@ -421,6 +433,7 @@ export async function saveBreeding(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteBreeding(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   getDb().prepare("DELETE FROM breedings WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
@@ -429,6 +442,7 @@ export async function deleteBreeding(form: FormData): Promise<ActionResult> {
 }
 
 export async function saveHoof(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animalRow = animalOrError(form)
   if ("error" in animalRow) return animalRow
   const animal = getAnimal(animalRow.id)!
@@ -461,6 +475,7 @@ export async function saveHoof(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteHoof(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   getDb().prepare("DELETE FROM hoof_trims WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
@@ -469,6 +484,7 @@ export async function deleteHoof(form: FormData): Promise<ActionResult> {
 }
 
 export async function saveNote(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   const note = text(form, "note")
@@ -492,6 +508,7 @@ export async function saveNote(form: FormData): Promise<ActionResult> {
 }
 
 export async function deleteNote(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const animal = animalOrError(form)
   if ("error" in animal) return animal
   getDb().prepare("DELETE FROM herd_notes WHERE id = ? AND animal_id = ?").run(Number(text(form, "record_id")), animal.id)
@@ -500,6 +517,7 @@ export async function deleteNote(form: FormData): Promise<ActionResult> {
 }
 
 export async function saveSettings(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const db = getDb()
   const speciesList = Object.keys(SPECIES_DEFAULTS) as Species[]
   for (const species of speciesList) {
@@ -537,6 +555,7 @@ export async function saveSettings(form: FormData): Promise<ActionResult> {
 }
 
 export async function importCsvAction(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const file = form.get("file")
   const pasted = text(form, "csv")
   let body = pasted ?? ""
@@ -557,6 +576,7 @@ export async function importCsvAction(form: FormData): Promise<ActionResult> {
 }
 
 export async function importNotebookAction(form: FormData): Promise<ActionResult> {
+  await requireUser()
   const body = text(form, "notebook")
   if (!body) return { error: "Paste the calving rows first." }
   const result = importNotebook(body, text(form, "add_sires") === "1")

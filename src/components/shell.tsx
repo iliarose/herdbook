@@ -15,27 +15,34 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   return (
     <>
-      <div className="mx-auto min-h-dvh w-full max-w-xl px-4 pb-28">
-        <header className="flex items-center justify-between py-4">
+      <div className={`mx-auto min-h-dvh w-full max-w-xl px-4 ${pathname === "/login" ? "pb-10" : "pb-28"}`}>
+        <header className="flex items-start justify-between gap-2 py-4">
           <Link href="/" className="group">
             <p className="font-heading text-2xl leading-none text-primary">Herd Book</p>
             <p className="mt-1 text-xs tracking-wide text-muted-foreground uppercase">Cattle, sheep, goats, pigs, horses</p>
           </Link>
-          <div className="flex items-center gap-1">
-            <Link href="/farm" className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted">
-              Farm
-            </Link>
-            <Link
-              href="/settings"
-              className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted"
-            >
-              Defaults
-            </Link>
-          </div>
+          {pathname !== "/login" ? (
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              <Link href="/farm" className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted">
+                Farm
+              </Link>
+              <Link
+                href="/settings"
+                className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted"
+              >
+                Defaults
+              </Link>
+              <form method="post" action="/api/logout">
+                <button type="submit" className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted">
+                  Log out
+                </button>
+              </form>
+            </div>
+          ) : null}
         </header>
         {children}
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur">
+      {pathname === "/login" ? null : <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur">
         <div className="mx-auto grid max-w-xl grid-cols-4 pb-[env(safe-area-inset-bottom)]">
           {links.map((link) => {
             const active =
@@ -60,7 +67,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             )
           })}
         </div>
-      </nav>
+      </nav>}
     </>
   )
 }
