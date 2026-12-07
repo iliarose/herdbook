@@ -4,7 +4,7 @@ export type Species = (typeof SPECIES)[number]
 export const SEXES = ["female", "male", "unknown"] as const
 export type Sex = (typeof SEXES)[number]
 
-export const STATUSES = ["active", "sold", "deceased"] as const
+export const STATUSES = ["active", "sold", "deceased", "butchered"] as const
 export type Status = (typeof STATUSES)[number]
 
 export const HALTERS = ["not_started", "in_progress", "done"] as const
@@ -35,6 +35,14 @@ export type Animal = {
   status_notes: string | null
   buyer: string | null
   sale_price: string | null
+  death_cause: string | null
+  death_cause_detail: string | null
+  butcher_name: string | null
+  live_weight: string | null
+  hanging_weight: string | null
+  meat_lb: number | null
+  meat_cuts: string | null
+  processing_cost: string | null
   a2_status: A2Status | null
   polled_status: PolledStatus | null
   no_vaccines: number

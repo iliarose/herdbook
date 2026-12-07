@@ -72,6 +72,7 @@ export function HerdFilters() {
             { value: "all", label: "Any status" },
             { value: "active", label: "Active" },
             { value: "sold", label: "Sold" },
+            { value: "butchered", label: "Sent to butcher" },
             { value: "deceased", label: "Deceased" },
           ]}
         />

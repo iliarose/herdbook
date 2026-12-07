@@ -2,6 +2,7 @@ import Link from "next/link"
 import { halterEnabled, listAnimals, listBreedings, listHeats, listHooves, listImportLog, listSettings, listTreatments } from "@/lib/db"
 import { buildAgenda } from "@/lib/due"
 import { formatDate, relativeDay, todayISO } from "@/lib/dates"
+import { meatWord } from "@/lib/outcomes"
 import { SPECIES_LABEL, SPECIES_TONE, speciesLabel } from "@/lib/species"
 import type { DueItem, DueKind } from "@/lib/due"
 import type { Species } from "@/lib/types"
@@ -30,6 +31,15 @@ export default async function DashboardPage() {
   const partial = (await listImportLog()).some((entry) => entry.kind === "source")
   const soon = agenda.upcoming.filter((item) => item.days <= 30)
   const later = agenda.upcoming.filter((item) => item.days > 30 && item.days <= 90)
+  const year = today.slice(0, 4)
+  const meat = (["cattle", "sheep", "goat", "pig", "horse"] as Species[])
+    .map((species) => {
+      const pounds = animals
+        .filter((animal) => animal.species === species && animal.status === "butchered" && animal.status_date?.startsWith(year))
+        .reduce((sum, animal) => sum + (animal.meat_lb || 0), 0)
+      return { species, pounds }
+    })
+    .filter((item) => item.pounds > 0)
   const counts = (["cattle", "sheep", "goat", "pig", "horse"] as Species[]).map((species) => ({
     species,
     total: animals.filter((animal) => animal.species === species).length,
@@ -42,6 +52,19 @@ export default async function DashboardPage() {
         <h1 className="text-3xl">What’s coming up</h1>
         <p className="mt-1 text-sm text-muted-foreground">{formatDate(today)}</p>
       </div>
+
+      {meat.length ? (
+        <section className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+          <h2 className="text-xl">Meat back in {year}</h2>
+          <ul className="mt-2 grid gap-1 text-base">
+            {meat.map((item) => (
+              <li key={item.species}>
+                {item.pounds} lb of {meatWord(item.species)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {partial ? (
         <Link href="/notebook" className="rounded-xl bg-accent px-4 py-3 text-sm leading-relaxed text-accent-foreground">

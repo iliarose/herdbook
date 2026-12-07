@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#6d3328",
+  themeColor: "#1a1f1d",
 }
 
 export const dynamic = "force-dynamic"
@@ -34,7 +34,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const pathname = (await headers()).get("x-herdbook-pathname") || ""
   if (pathname !== "/login") await requireUser()
   return (
-    <html lang="en">
+    <html lang="en" className="dark">
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "try{if(localStorage.getItem('herdbook-theme')==='light'){document.documentElement.classList.add('light')}}catch(e){}",
+          }}
+        />
+      </head>
       <body className={`${sans.variable} ${heading.variable} antialiased`}>
         <Shell>{children}</Shell>
       </body>

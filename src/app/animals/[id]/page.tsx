@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { AnimalRecords } from "@/components/animal-records"
+import { ButcherPanel, DeathPanel } from "@/components/outcome-panels"
 import { SalePanel } from "@/components/sale-panel"
 import { WebsitePanel } from "@/components/website-panel"
 import { getAnimalWeb } from "@/lib/mmf-sync"
@@ -20,6 +21,7 @@ import {
 } from "@/lib/db"
 import { buildAgenda } from "@/lib/due"
 import { formatDate, relativeDay, todayISO } from "@/lib/dates"
+import { deathCauseLabel, meatWord } from "@/lib/outcomes"
 import { PARENT_LABELS, SPECIES_TONE, halterLabel, polledLabel, sexLabel, speciesLabel, statusLabel } from "@/lib/species"
 import type { Animal } from "@/lib/types"
 
@@ -70,11 +72,26 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         </Link>
       </div>
 
-      {animal.status !== "active" ? (
-        <p className="rounded-xl bg-muted px-4 py-3 text-sm">
-          {statusLabel(animal.status)}
-          {animal.status_date ? ` ${formatDate(animal.status_date)}` : ""}
+      {animal.status === "deceased" ? (
+        <p className="rounded-xl bg-muted px-4 py-3 text-base">
+          Died {animal.status_date ? formatDate(animal.status_date) : "on an unrecorded date"}
+          {" · "}
+          {animal.death_cause === "other" && animal.death_cause_detail
+            ? animal.death_cause_detail
+            : deathCauseLabel(animal.death_cause, animal.species)}
           {animal.status_notes ? ` — ${animal.status_notes}` : ""}
+        </p>
+      ) : null}
+      {animal.status === "sold" ? (
+        <p className="rounded-xl bg-muted px-4 py-3 text-base">
+          Sold {animal.status_date ? formatDate(animal.status_date) : "on an unrecorded date"}
+          {animal.status_notes ? ` — ${animal.status_notes}` : ""}
+        </p>
+      ) : null}
+      {animal.status === "butchered" ? (
+        <p className="rounded-xl bg-muted px-4 py-3 text-base">
+          Sent to the butcher {animal.status_date ? formatDate(animal.status_date) : "on an unrecorded date"}
+          {animal.meat_lb !== null ? ` · ${animal.meat_lb} lb ${meatWord(animal.species)}` : ""}
         </p>
       ) : null}
 
@@ -100,6 +117,30 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         statusDate={animal.status_date}
         buyer={animal.buyer}
         price={animal.sale_price}
+        notes={animal.status_notes}
+      />
+      <DeathPanel
+        id={animal.id}
+        name={animal.name}
+        species={animal.species}
+        status={animal.status}
+        statusDate={animal.status_date}
+        cause={animal.death_cause}
+        detail={animal.death_cause_detail}
+        notes={animal.status_notes}
+      />
+      <ButcherPanel
+        id={animal.id}
+        name={animal.name}
+        species={animal.species}
+        status={animal.status}
+        statusDate={animal.status_date}
+        butcherName={animal.butcher_name}
+        liveWeight={animal.live_weight}
+        hangingWeight={animal.hanging_weight}
+        meatLb={animal.meat_lb}
+        cuts={animal.meat_cuts}
+        cost={animal.processing_cost}
         notes={animal.status_notes}
       />
 

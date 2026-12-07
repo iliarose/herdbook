@@ -172,6 +172,14 @@ async function migrate(db: AsyncDb) {
   if (!names.has("registered")) await db.exec("ALTER TABLE animals ADD COLUMN registered INTEGER")
   if (!names.has("association")) await db.exec("ALTER TABLE animals ADD COLUMN association TEXT")
   if (!names.has("registration_number")) await db.exec("ALTER TABLE animals ADD COLUMN registration_number TEXT")
+  if (!names.has("death_cause")) await db.exec("ALTER TABLE animals ADD COLUMN death_cause TEXT")
+  if (!names.has("death_cause_detail")) await db.exec("ALTER TABLE animals ADD COLUMN death_cause_detail TEXT")
+  if (!names.has("butcher_name")) await db.exec("ALTER TABLE animals ADD COLUMN butcher_name TEXT")
+  if (!names.has("live_weight")) await db.exec("ALTER TABLE animals ADD COLUMN live_weight TEXT")
+  if (!names.has("hanging_weight")) await db.exec("ALTER TABLE animals ADD COLUMN hanging_weight TEXT")
+  if (!names.has("meat_lb")) await db.exec("ALTER TABLE animals ADD COLUMN meat_lb REAL")
+  if (!names.has("meat_cuts")) await db.exec("ALTER TABLE animals ADD COLUMN meat_cuts TEXT")
+  if (!names.has("processing_cost")) await db.exec("ALTER TABLE animals ADD COLUMN processing_cost TEXT")
   const webColumns = [
     "website_id TEXT",
     "website_published INTEGER NOT NULL DEFAULT 0",

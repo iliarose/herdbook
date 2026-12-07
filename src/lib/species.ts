@@ -62,6 +62,7 @@ export function sexLabel(sex: Sex) {
 export function statusLabel(status: Status) {
   if (status === "active") return "Active"
   if (status === "sold") return "Sold"
+  if (status === "butchered") return "Sent to butcher"
   return "Deceased"
 }
 
@@ -87,7 +88,7 @@ export function isSex(value: string): value is Sex {
 }
 
 export function isStatus(value: string): value is Status {
-  return value === "active" || value === "sold" || value === "deceased"
+  return value === "active" || value === "sold" || value === "deceased" || value === "butchered"
 }
 
 export function isHalter(value: string): value is HalterStatus {

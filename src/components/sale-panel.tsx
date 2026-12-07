@@ -37,7 +37,7 @@ export function SalePanel({
   notes: string | null
 }) {
   const [open, setOpen] = useState(false)
-  if (status === "deceased") return null
+  if (status === "deceased" || status === "butchered") return null
   if (status === "sold") {
     return (
       <div className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">

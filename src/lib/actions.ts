@@ -11,6 +11,7 @@ import {
   nowStamp,
   settingFor,
 } from "./db"
+import { isDeathCause } from "./outcomes"
 import { isHalter, isSex, isSpecies, isStatus, SPECIES_DEFAULTS } from "./species"
 import { importHerdCsv, importNotebook } from "./transfer"
 import type { A2Status, PolledStatus, Species } from "./types"
@@ -190,6 +191,7 @@ export async function markSold(form: FormData): Promise<ActionResult> {
   const animal = await getAnimal(id)
   if (!animal) return { error: "That animal is no longer in the book." }
   if (animal.status === "deceased") return { error: "A deceased animal cannot be marked sold." }
+  if (animal.status === "butchered") return { error: "An animal sent to the butcher cannot be marked sold. Undo that first." }
   const sold = requireDate(form, "status_date", "Sale date")
   if (sold.error || !sold.value) return { error: sold.error ?? "A sale date is required." }
   await (await getDb())
@@ -230,6 +232,119 @@ export async function undoSale(form: FormData): Promise<ActionResult> {
   try {
     const animal = await getAnimal(id)
     const previous = animal ? (await (await getDb()).prepare("SELECT website_status_before_sale AS status FROM animals WHERE id = ?").get(id) as { status: string | null }) : null
+    const { syncSoldStatus } = await import("./mmf-sync")
+    const problem = await syncSoldStatus(id, previous?.status || "herd")
+    if (problem) websiteNote = ` Returned to the herd. The website was not updated: ${problem} Retry from this animal’s website section.`
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Website request failed"
+    await (await getDb()).prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    websiteNote = ` Returned to the herd. The website was not updated: ${message} Retry from this animal’s website section.`
+  }
+  refresh()
+  return { ok: true, message: websiteNote || undefined }
+}
+
+export async function markDeceased(form: FormData): Promise<ActionResult> {
+  await requireUser()
+  const id = Number(text(form, "id"))
+  const animal = await getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status === "butchered") return { error: "Undo the butcher record before recording a death." }
+  const died = requireDate(form, "status_date", "Date of death")
+  if (died.error || !died.value) return { error: died.error ?? "A date of death is required." }
+  const cause = text(form, "death_cause") || "unknown"
+  if (!isDeathCause(cause)) return { error: "Choose a cause from the list." }
+  const detail = cause === "other" ? text(form, "death_cause_detail") : null
+  if (cause === "other" && !detail) return { error: "Type the cause when you choose Other." }
+  await (await getDb())
+    .prepare(`
+      UPDATE animals
+      SET status = 'deceased', status_date = ?, death_cause = ?, death_cause_detail = ?, status_notes = ?, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(died.value, cause, detail, text(form, "status_notes"), nowStamp(), id)
+  refresh()
+  return { ok: true }
+}
+
+export async function undoDeath(form: FormData): Promise<ActionResult> {
+  await requireUser()
+  const id = Number(text(form, "id"))
+  const animal = await getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status !== "deceased") return { error: "This animal is not marked deceased." }
+  await (await getDb())
+    .prepare(`
+      UPDATE animals
+      SET status = 'active', status_date = NULL, death_cause = NULL, death_cause_detail = NULL, status_notes = NULL, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(nowStamp(), id)
+  refresh()
+  return { ok: true }
+}
+
+export async function markButchered(form: FormData): Promise<ActionResult> {
+  await requireUser()
+  const id = Number(text(form, "id"))
+  const animal = await getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status === "deceased") return { error: "A deceased animal cannot be sent to the butcher." }
+  const sent = requireDate(form, "status_date", "Date sent")
+  if (sent.error || !sent.value) return { error: sent.error ?? "The date sent is required." }
+  const meat = text(form, "meat_lb")
+  const meatLb = meat ? Number(meat) : null
+  if (meat && !Number.isFinite(meatLb)) return { error: "Packaged meat needs a number of pounds." }
+  await (await getDb())
+    .prepare(`
+      UPDATE animals
+      SET status = 'butchered', status_date = ?, butcher_name = ?, live_weight = ?, hanging_weight = ?,
+          meat_lb = ?, meat_cuts = ?, processing_cost = ?, status_notes = ?, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(
+      sent.value,
+      text(form, "butcher_name"),
+      text(form, "live_weight"),
+      text(form, "hanging_weight"),
+      meatLb,
+      text(form, "meat_cuts"),
+      text(form, "processing_cost"),
+      text(form, "status_notes"),
+      nowStamp(),
+      id,
+    )
+  let websiteNote = ""
+  try {
+    const { syncSoldStatus } = await import("./mmf-sync")
+    const problem = await syncSoldStatus(id, "sold")
+    if (problem) websiteNote = ` Saved as sent to the butcher. The website was not updated: ${problem} Retry from this animal’s website section.`
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Website request failed"
+    await (await getDb()).prepare("UPDATE animals SET website_sync_error = ? WHERE id = ?").run(message, id)
+    websiteNote = ` Saved as sent to the butcher. The website was not updated: ${message} Retry from this animal’s website section.`
+  }
+  refresh()
+  return { ok: true, message: websiteNote || undefined }
+}
+
+export async function undoButcher(form: FormData): Promise<ActionResult> {
+  await requireUser()
+  const id = Number(text(form, "id"))
+  const animal = await getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status !== "butchered") return { error: "This animal is not marked sent to the butcher." }
+  await (await getDb())
+    .prepare(`
+      UPDATE animals
+      SET status = 'active', status_date = NULL, butcher_name = NULL, live_weight = NULL, hanging_weight = NULL,
+          meat_lb = NULL, meat_cuts = NULL, processing_cost = NULL, status_notes = NULL, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(nowStamp(), id)
+  let websiteNote = ""
+  try {
+    const previous = await (await getDb()).prepare("SELECT website_status_before_sale AS status FROM animals WHERE id = ?").get(id) as { status: string | null }
     const { syncSoldStatus } = await import("./mmf-sync")
     const problem = await syncSoldStatus(id, previous?.status || "herd")
     if (problem) websiteNote = ` Returned to the herd. The website was not updated: ${problem} Retry from this animal’s website section.`

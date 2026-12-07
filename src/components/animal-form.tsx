@@ -19,7 +19,7 @@ const speciesOptions = (["cattle", "sheep", "goat", "pig", "horse"] as Species[]
   label: SPECIES_LABEL[value],
 }))
 const sexOptions = (["female", "male", "unknown"] as Sex[]).map((value) => ({ value, label: sexLabel(value) }))
-const statusOptions = (["active", "sold", "deceased"] as Status[]).map((value) => ({ value, label: statusLabel(value) }))
+const statusOptions = (["active", "sold", "butchered", "deceased"] as Status[]).map((value) => ({ value, label: statusLabel(value) }))
 const halterOptions = (["not_started", "in_progress", "done"] as HalterStatus[]).map((value) => ({
   value,
   label: halterLabel(value),
@@ -128,7 +128,7 @@ export function AnimalForm({
       </div>
       {status !== "active" ? (
         <>
-          <Field label={status === "sold" ? "Date sold" : "Date died"} hint="Leave blank if you only know the year. Put the year in the note.">
+          <Field label={status === "sold" ? "Date sold" : status === "butchered" ? "Date sent" : "Date died"} hint="Leave blank if you only know the year. Put the year in the note.">
             <Input className={field} type="date" name="status_date" defaultValue={animal?.status_date ?? ""} />
           </Field>
           <Field label="Status note">
