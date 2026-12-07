@@ -3,6 +3,7 @@ import { Suspense } from "react"
 import { HerdFilters } from "@/components/herd-filters"
 import { listAnimals } from "@/lib/db"
 import { formatDate } from "@/lib/dates"
+import { deathCauseLabel, meatWord } from "@/lib/outcomes"
 import { SPECIES_TONE, sexLabel, speciesLabel, statusLabel } from "@/lib/species"
 import { isSpecies, isStatus } from "@/lib/species"
 import type { Animal } from "@/lib/types"
@@ -53,7 +54,7 @@ export default async function HerdPage({
           {all.length === 0
             ? "The book is empty. Add an animal, or import a CSV from Data."
             : status === "active"
-              ? "No active animals match. Sold and deceased animals stay in the book — choose Sold or Any status to see them."
+              ? "No active animals match. Sold, butchered, and deceased animals stay in the book — change the status filter to see them."
               : "No animals match this search."}
         </p>
       ) : (
@@ -81,6 +82,18 @@ function AnimalCard({ animal }: { animal: Animal }) {
             {animal.tag ? ` · tag ${animal.tag}` : ""}
             {animal.birth_date ? ` · born ${formatDate(animal.birth_date)}` : ""}
           </p>
+          {animal.status === "deceased" ? (
+            <p className="mt-1 text-sm text-foreground">
+              Died {animal.status_date ? formatDate(animal.status_date) : "on an unrecorded date"}
+              {` · ${animal.death_cause === "other" && animal.death_cause_detail ? animal.death_cause_detail : deathCauseLabel(animal.death_cause, animal.species)}`}
+            </p>
+          ) : null}
+          {animal.status === "butchered" ? (
+            <p className="mt-1 text-sm text-foreground">
+              Butcher {animal.status_date ? formatDate(animal.status_date) : "date not recorded"}
+              {animal.meat_lb !== null ? ` · ${animal.meat_lb} lb ${meatWord(animal.species)}` : ""}
+            </p>
+          ) : null}
         </div>
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${SPECIES_TONE[animal.species]}`}>
           {speciesLabel(animal.species)}

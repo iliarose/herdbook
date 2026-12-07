@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { useEffect, useState } from "react"
 import { ArrowDownUp, CalendarClock, Plus, Users } from "lucide-react"
 
 const links = [
@@ -10,6 +11,27 @@ const links = [
   { href: "/animals/new", label: "Add", icon: Plus },
   { href: "/data", label: "Data", icon: ArrowDownUp },
 ]
+
+function ThemeToggle() {
+  const [light, setLight] = useState(false)
+  useEffect(() => {
+    setLight(document.documentElement.classList.contains("light"))
+  }, [])
+  return (
+    <button
+      type="button"
+      className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted"
+      onClick={() => {
+        const next = !document.documentElement.classList.contains("light")
+        document.documentElement.classList.toggle("light", next)
+        localStorage.setItem("herdbook-theme", next ? "light" : "dark")
+        setLight(next)
+      }}
+    >
+      {light ? "Dark" : "Light"}
+    </button>
+  )
+}
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -32,6 +54,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               >
                 Defaults
               </Link>
+              <ThemeToggle />
               <form method="post" action="/api/logout">
                 <button type="submit" className="inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium text-foreground hover:bg-muted">
                   Log out
