@@ -42,11 +42,11 @@ export const SPECIES_DEFAULTS: Record<
 }
 
 export const SPECIES_TONE: Record<Species, string> = {
-  cattle: "bg-red-900/10 text-red-950",
-  sheep: "bg-stone-200 text-stone-800",
-  goat: "bg-emerald-900/10 text-emerald-950",
-  pig: "bg-rose-200 text-rose-950",
-  horse: "bg-amber-900/15 text-amber-950",
+  cattle: "bg-[#7ee8b5]/20 text-[#7ee8b5] light:bg-red-900/10 light:text-red-950",
+  sheep: "bg-[#7ee8b5]/15 text-[#d8ffe8] light:bg-stone-200 light:text-stone-800",
+  goat: "bg-[#7ee8b5]/15 text-[#7ee8b5] light:bg-emerald-900/10 light:text-emerald-950",
+  pig: "bg-[#3eb489]/30 text-[#d8ffe8] light:bg-rose-200 light:text-rose-950",
+  horse: "bg-[#7ee8b5]/15 text-[#7ee8b5] light:bg-amber-900/15 light:text-amber-950",
 }
 
 export function speciesLabel(species: Species) {
