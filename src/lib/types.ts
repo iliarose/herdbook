@@ -43,6 +43,8 @@ export type Animal = {
   meat_lb: number | null
   meat_cuts: string | null
   processing_cost: string | null
+  cut_sheet_key: string | null
+  cut_sheet_name: string | null
   a2_status: A2Status | null
   polled_status: PolledStatus | null
   no_vaccines: number
@@ -56,6 +58,16 @@ export type Animal = {
   halter_age_days: number | null
   created_at: string
   updated_at: string
+}
+
+export type ButcherCut = {
+  id: number
+  animal_id: number
+  cut: string
+  lb: number | null
+  packages: number | null
+  price: string | null
+  notes: string | null
 }
 
 export type SpeciesSetting = {

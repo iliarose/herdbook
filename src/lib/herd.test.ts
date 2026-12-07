@@ -319,6 +319,8 @@ function fakeAnimal(overrides: Partial<Animal> & Pick<Animal, "id" | "sex" | "bi
     meat_lb: null,
     meat_cuts: null,
     processing_cost: null,
+    cut_sheet_key: null,
+    cut_sheet_name: null,
     registered: null,
     association: null,
     registration_number: null,

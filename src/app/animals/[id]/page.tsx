@@ -12,6 +12,7 @@ import {
   listBreedings,
   listHeats,
   listHooves,
+  listButcherCuts,
   listNotes,
   listSettings,
   listTreatments,
@@ -142,6 +143,8 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         cuts={animal.meat_cuts}
         cost={animal.processing_cost}
         notes={animal.status_notes}
+        cutRows={await listButcherCuts(animal.id)}
+        sheetName={animal.cut_sheet_name}
       />
 
       {forecast.length ? (
