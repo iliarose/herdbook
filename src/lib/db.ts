@@ -4,6 +4,7 @@ import type { AsyncDb } from "./async-db"
 import { openAppDatabase } from "./async-db"
 import type {
   Animal,
+  ButcherCut,
   Breeding,
   Heat,
   HerdNote,
@@ -180,6 +181,8 @@ async function migrate(db: AsyncDb) {
   if (!names.has("meat_lb")) await db.exec("ALTER TABLE animals ADD COLUMN meat_lb REAL")
   if (!names.has("meat_cuts")) await db.exec("ALTER TABLE animals ADD COLUMN meat_cuts TEXT")
   if (!names.has("processing_cost")) await db.exec("ALTER TABLE animals ADD COLUMN processing_cost TEXT")
+  if (!names.has("cut_sheet_key")) await db.exec("ALTER TABLE animals ADD COLUMN cut_sheet_key TEXT")
+  if (!names.has("cut_sheet_name")) await db.exec("ALTER TABLE animals ADD COLUMN cut_sheet_name TEXT")
   const webColumns = [
     "website_id TEXT",
     "website_published INTEGER NOT NULL DEFAULT 0",
@@ -198,6 +201,15 @@ async function migrate(db: AsyncDb) {
     if (!names.has(columnName)) await db.exec(`ALTER TABLE animals ADD COLUMN ${column}`)
   }
   await db.exec(`
+    CREATE TABLE IF NOT EXISTS butcher_cuts (
+      id INTEGER PRIMARY KEY,
+      animal_id INTEGER NOT NULL REFERENCES animals(id) ON DELETE CASCADE,
+      cut TEXT NOT NULL,
+      lb REAL,
+      packages INTEGER,
+      price TEXT,
+      notes TEXT
+    );
     CREATE TABLE IF NOT EXISTS website_photos (
       id INTEGER PRIMARY KEY,
       kind TEXT NOT NULL,
@@ -362,6 +374,10 @@ export async function listNotes(animalId?: number): Promise<HerdNote[]> {
     return await (await getDb()).prepare("SELECT * FROM herd_notes WHERE animal_id = ? ORDER BY year DESC, id DESC").all(animalId) as HerdNote[]
   }
   return await (await getDb()).prepare("SELECT * FROM herd_notes ORDER BY year DESC, id DESC").all() as HerdNote[]
+}
+
+export async function listButcherCuts(animalId: number): Promise<ButcherCut[]> {
+  return (await (await getDb()).prepare("SELECT * FROM butcher_cuts WHERE animal_id = ? ORDER BY id").all(animalId)) as ButcherCut[]
 }
 
 export async function listImportLog(): Promise<ImportLogEntry[]> {

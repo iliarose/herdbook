@@ -11,10 +11,12 @@ import {
   nowStamp,
   settingFor,
 } from "./db"
+import { CUT_SHEET_MAX_BYTES, normalizeCuts, sumLb } from "./cut-sheet"
 import { isDeathCause } from "./outcomes"
+import { deletePhotoFile, savePhotoFile } from "./photos"
 import { isHalter, isSex, isSpecies, isStatus, SPECIES_DEFAULTS } from "./species"
 import { importHerdCsv, importNotebook } from "./transfer"
-import type { A2Status, PolledStatus, Species } from "./types"
+import type { A2Status, Animal, PolledStatus, Species } from "./types"
 
 export type ActionResult = { error: string } | { ok: true; href?: string; message?: string }
 
@@ -284,6 +286,47 @@ export async function undoDeath(form: FormData): Promise<ActionResult> {
   return { ok: true }
 }
 
+function cutsFromForm(form: FormData): { rows: ReturnType<typeof normalizeCuts>; error?: string } {
+  const raw = text(form, "cuts_json")
+  if (!raw) return { rows: null }
+  try {
+    const rows = normalizeCuts(JSON.parse(raw))
+    if (!rows) return { rows: null, error: "The cut sheet rows could not be read. Try the upload again." }
+    return { rows }
+  } catch {
+    return { rows: null, error: "The cut sheet rows could not be read. Try the upload again." }
+  }
+}
+
+async function takeCutSheet(form: FormData, animal: Animal): Promise<{ key: string; name: string } | { error: string } | null> {
+  const file = form.get("cut_sheet")
+  if (!(file instanceof File) || file.size === 0) return null
+  const name = file.name || "cut-sheet.csv"
+  if (!/\.(xlsx|xls|csv)$/i.test(name)) return { error: "Upload an .xlsx, .xls, or .csv cut sheet." }
+  if (file.size > CUT_SHEET_MAX_BYTES) return { error: "Cut sheets must be 5 MB or smaller." }
+  const key = await savePhotoFile("cut-sheet", animal.id, name, new Uint8Array(await file.arrayBuffer()))
+  return { key, name }
+}
+
+async function writeCuts(animalId: number, rows: NonNullable<ReturnType<typeof normalizeCuts>>) {
+  const db = await getDb()
+  await db.prepare("DELETE FROM butcher_cuts WHERE animal_id = ?").run(animalId)
+  const insert = db.prepare("INSERT INTO butcher_cuts (animal_id, cut, lb, packages, price, notes) VALUES (?, ?, ?, ?, ?, ?)")
+  for (const row of rows) await insert.run(animalId, row.cut, row.lb, row.packages, row.price, row.notes)
+}
+
+async function dropCutSheet(animal: Animal) {
+  await (await getDb()).prepare("DELETE FROM butcher_cuts WHERE animal_id = ?").run(animal.id)
+  if (animal.cut_sheet_key) {
+    try {
+      await deletePhotoFile("cut-sheet", animal.id, animal.cut_sheet_key)
+    } catch {
+      // The file may already be gone.
+    }
+  }
+  await (await getDb()).prepare("UPDATE animals SET cut_sheet_key = NULL, cut_sheet_name = NULL WHERE id = ?").run(animal.id)
+}
+
 export async function markButchered(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
@@ -293,8 +336,13 @@ export async function markButchered(form: FormData): Promise<ActionResult> {
   const sent = requireDate(form, "status_date", "Date sent")
   if (sent.error || !sent.value) return { error: sent.error ?? "The date sent is required." }
   const meat = text(form, "meat_lb")
-  const meatLb = meat ? Number(meat) : null
+  let meatLb = meat ? Number(meat) : null
   if (meat && !Number.isFinite(meatLb)) return { error: "Packaged meat needs a number of pounds." }
+  const cuts = cutsFromForm(form)
+  if (cuts.error) return { error: cuts.error }
+  if (meatLb === null && cuts.rows?.length) meatLb = sumLb(cuts.rows) || null
+  const sheet = await takeCutSheet(form, animal)
+  if (sheet && "error" in sheet) return { error: sheet.error }
   await (await getDb())
     .prepare(`
       UPDATE animals
@@ -314,6 +362,17 @@ export async function markButchered(form: FormData): Promise<ActionResult> {
       nowStamp(),
       id,
     )
+  if (cuts.rows) await writeCuts(id, cuts.rows)
+  if (sheet) {
+    if (animal.cut_sheet_key && animal.cut_sheet_key !== sheet.key) {
+      try {
+        await deletePhotoFile("cut-sheet", id, animal.cut_sheet_key)
+      } catch {
+        // The previous file may already be gone.
+      }
+    }
+    await (await getDb()).prepare("UPDATE animals SET cut_sheet_key = ?, cut_sheet_name = ? WHERE id = ?").run(sheet.key, sheet.name, id)
+  }
   let websiteNote = ""
   try {
     const { syncSoldStatus } = await import("./mmf-sync")
@@ -334,6 +393,7 @@ export async function undoButcher(form: FormData): Promise<ActionResult> {
   const animal = await getAnimal(id)
   if (!animal) return { error: "That animal is no longer in the book." }
   if (animal.status !== "butchered") return { error: "This animal is not marked sent to the butcher." }
+  await dropCutSheet(animal)
   await (await getDb())
     .prepare(`
       UPDATE animals
@@ -357,11 +417,50 @@ export async function undoButcher(form: FormData): Promise<ActionResult> {
   return { ok: true, message: websiteNote || undefined }
 }
 
+export async function saveCutSheet(form: FormData): Promise<ActionResult> {
+  await requireUser()
+  const id = Number(text(form, "id"))
+  const animal = await getAnimal(id)
+  if (!animal) return { error: "That animal is no longer in the book." }
+  if (animal.status !== "butchered") return { error: "Save a butcher record before uploading a cut sheet." }
+  const cuts = cutsFromForm(form)
+  if (cuts.error) return { error: cuts.error }
+  const sheet = await takeCutSheet(form, animal)
+  if (sheet && "error" in sheet) return { error: sheet.error }
+  if (!cuts.rows && !sheet) return { error: "Choose a cut sheet to upload." }
+  const meat = text(form, "meat_lb")
+  let meatLb = meat ? Number(meat) : animal.meat_lb
+  if (meat && !Number.isFinite(meatLb)) return { error: "Packaged meat needs a number of pounds." }
+  if (!meat && cuts.rows?.length) meatLb = sumLb(cuts.rows) || meatLb
+  if (cuts.rows) await writeCuts(id, cuts.rows)
+  if (sheet) {
+    if (animal.cut_sheet_key && animal.cut_sheet_key !== sheet.key) {
+      try {
+        await deletePhotoFile("cut-sheet", id, animal.cut_sheet_key)
+      } catch {
+        // The previous file may already be gone.
+      }
+    }
+    await (await getDb()).prepare("UPDATE animals SET cut_sheet_key = ?, cut_sheet_name = ?, meat_lb = ?, updated_at = ? WHERE id = ?").run(sheet.key, sheet.name, meatLb, nowStamp(), id)
+  } else {
+    await (await getDb()).prepare("UPDATE animals SET meat_lb = ?, updated_at = ? WHERE id = ?").run(meatLb, nowStamp(), id)
+  }
+  refresh()
+  return { ok: true }
+}
+
 export async function deleteAnimal(form: FormData): Promise<ActionResult> {
   await requireUser()
   const id = Number(text(form, "id"))
   const animal = await getAnimal(id)
   if (!animal) return { error: "That animal is already gone." }
+  if (animal.cut_sheet_key) {
+    try {
+      await deletePhotoFile("cut-sheet", id, animal.cut_sheet_key)
+    } catch {
+      // The file may already be gone.
+    }
+  }
   const db = await getDb()
   const run = db.transaction(async () => {
     await db.prepare("UPDATE animals SET dam_name = COALESCE(dam_name, ?), dam_animal_id = NULL WHERE dam_animal_id = ?").run(animal.name, id)

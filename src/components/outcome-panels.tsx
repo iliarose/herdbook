@@ -1,16 +1,20 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { CutsTable } from "@/components/cuts-table"
 import { FormBox } from "@/components/form-box"
-import { markButchered, markDeceased, undoButcher, undoDeath } from "@/lib/actions"
+import { markButchered, markDeceased, saveCutSheet, undoButcher, undoDeath } from "@/lib/actions"
 import { formatDate } from "@/lib/dates"
 import { deathCauseLabel, deathCausesFor, meatWord } from "@/lib/outcomes"
-import type { Species } from "@/lib/types"
+import type { ButcherCut, Species } from "@/lib/types"
+
+const CutSheetFields = dynamic(() => import("@/components/cut-sheet-upload").then((mod) => mod.CutSheetFields), { ssr: false })
 
 const field = "h-11 bg-card text-base md:text-base"
 
@@ -115,6 +119,8 @@ export function ButcherPanel({
   cuts,
   cost,
   notes,
+  cutRows = [],
+  sheetName = null,
 }: {
   id: number
   name: string
@@ -128,6 +134,8 @@ export function ButcherPanel({
   cuts: string | null
   cost: string | null
   notes: string | null
+  cutRows?: ButcherCut[]
+  sheetName?: string | null
 }) {
   const [open, setOpen] = useState(false)
   if (status === "deceased") return null
@@ -150,6 +158,25 @@ export function ButcherPanel({
           {cuts ? <p className="mt-2 text-base">{cuts}</p> : null}
           {notes ? <p className="mt-2 text-sm text-muted-foreground">{notes}</p> : null}
         </div>
+        <CutsTable rows={cutRows} sheetName={sheetName} animalId={id} />
+        <FormBox action={saveCutSheet} submitLabel="Save cut sheet">
+          <input type="hidden" name="id" value={id} />
+          <div className="grid gap-1.5">
+            <Label htmlFor={`meat-lb-${id}`}>Packaged {meat} (lb)</Label>
+            <Input
+              id={`meat-lb-${id}`}
+              className={field}
+              name="meat_lb"
+              inputMode="decimal"
+              defaultValue={meatLb ?? ""}
+              placeholder="Total pounds back"
+              onInput={(event) => {
+                event.currentTarget.dataset.touched = "1"
+              }}
+            />
+          </div>
+          <CutSheetFields meatInputId={`meat-lb-${id}`} />
+        </FormBox>
         <FormBox action={undoButcher} submitLabel="Undo butcher" variant="outline" confirmMessage={`Return ${name} to the active herd?`}>
           <input type="hidden" name="id" value={id} />
         </FormBox>
@@ -188,8 +215,18 @@ export function ButcherPanel({
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="meat-lb">Packaged {meat} (lb)</Label>
-            <Input id="meat-lb" className={field} name="meat_lb" inputMode="decimal" placeholder="Total pounds back" />
+            <Input
+              id="meat-lb"
+              className={field}
+              name="meat_lb"
+              inputMode="decimal"
+              placeholder="Total pounds back"
+              onInput={(event) => {
+                event.currentTarget.dataset.touched = "1"
+              }}
+            />
           </div>
+          <CutSheetFields meatInputId="meat-lb" />
           <div className="grid gap-1.5">
             <Label htmlFor="meat-cuts">Cuts and notes</Label>
             <Textarea id="meat-cuts" name="meat_cuts" rows={3} placeholder="Optional breakdown" />

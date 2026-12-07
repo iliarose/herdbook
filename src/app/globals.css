@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant light (&:is(.light *));
 
 @theme inline {
   --color-background: var(--background);
@@ -141,4 +142,29 @@
     min-height: 2.75rem;
     font-size: 1rem;
   }
+}
+
+.species-chip {
+  background: color-mix(in srgb, #7ee8b5 22%, transparent);
+  color: #7ee8b5;
+}
+.light .species-cattle {
+  background: rgb(127 29 29 / 0.1);
+  color: #450a0a;
+}
+.light .species-sheep {
+  background: #e7e5e4;
+  color: #292524;
+}
+.light .species-goat {
+  background: rgb(6 78 59 / 0.1);
+  color: #022c22;
+}
+.light .species-pig {
+  background: #fecdd3;
+  color: #4c0519;
+}
+.light .species-horse {
+  background: rgb(120 53 15 / 0.15);
+  color: #451a03;
 }
