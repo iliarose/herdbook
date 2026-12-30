@@ -13,7 +13,6 @@ process.env.HERDBOOK_PASSWORD = "barn-key"
 test("owner keeps 18 cattle and a new account sees none of them", async () => {
   const { createAccount } = await import("./auth")
   const { getAnimal, getDb, listAnimals } = await import("./db")
-  const { setViewer } = await import("./user-context")
   const db = await getDb()
   const ownerRows = await db.prepare("SELECT COUNT(*) AS n FROM animals WHERE user_id = 1").get() as { n: number }
   assert.equal(ownerRows.n, 18)
@@ -32,13 +31,11 @@ test("owner keeps 18 cattle and a new account sees none of them", async () => {
   assert.equal("user" in created, true)
   if (!("user" in created) || !created.user) return
   const neighbor = created.user
-  setViewer({ userId: neighbor.id, email: neighbor.email, role: "user", sid: "cd".repeat(32), farmName: "Hill Place" })
-  assert.equal((await listAnimals()).length, 0)
-  assert.equal(await getAnimal(1), undefined)
+  assert.equal((await listAnimals(neighbor.id)).length, 0)
+  assert.equal(await getAnimal(1, neighbor.id), undefined)
   const settings = await db.prepare("SELECT COUNT(*) AS n FROM species_settings WHERE user_id = ?").get(neighbor.id) as { n: number }
   assert.equal(settings.n, 5)
 
-  setViewer({ userId: 1, email: "roxnwine@gmail.com", role: "owner", sid: "ab".repeat(32), farmName: "Mini Mint Farm" })
-  assert.equal((await listAnimals()).length, 18)
-  assert.equal((await getAnimal(1))?.user_id, 1)
+  assert.equal((await listAnimals(1)).length, 18)
+  assert.equal((await getAnimal(1, 1))?.user_id, 1)
 })

@@ -1,8 +1,9 @@
+import { cache } from "react"
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { ensureUserDefaults, getDb } from "./db"
 import { COOKIE_NAME, SESSION_MAX_AGE, sessionSecret, signToken, verifyToken, type SessionClaims } from "./session-token"
-import { peekViewer, setViewer, type Viewer } from "./user-context"
+import type { Viewer } from "./user-context"
 
 const WINDOW_MS = 15 * 60 * 1000
 const MAX_ATTEMPTS = 8
@@ -141,25 +142,24 @@ export async function endSession(id: string) {
   await (await getDb()).prepare("DELETE FROM sessions WHERE id = ?").run(id)
 }
 
-export async function currentSession(): Promise<Viewer | null> {
-  const cached = peekViewer()
-  if (cached) return cached
+async function readSession(): Promise<Viewer | null> {
   const jar = await cookies()
   const parsed = await verifyToken(jar.get(COOKIE_NAME)?.value, sessionSecret())
   if (!parsed) return null
-  const row = await (await getDb()).prepare("SELECT id, expires_at, user_id FROM sessions WHERE id = ?").get(parsed.sid) as
+  const db = await getDb()
+  const row = await db.prepare("SELECT id, expires_at, user_id FROM sessions WHERE id = ?").get(parsed.sid) as
     | { id: string; expires_at: string; user_id: number | null }
     | undefined
   if (!row || row.expires_at <= new Date().toISOString()) return null
   if (row.user_id && row.user_id !== parsed.userId) return null
-  const user = await (await getDb()).prepare("SELECT id, email, farm_name, role FROM users WHERE id = ?").get(parsed.userId) as
+  const user = await db.prepare("SELECT id, email, farm_name, role FROM users WHERE id = ?").get(parsed.userId) as
     | { id: number; email: string; farm_name: string | null; role: "owner" | "user" }
     | undefined
   if (!user) return null
-  const viewer: Viewer = { userId: user.id, email: user.email, role: user.role, sid: row.id, farmName: user.farm_name }
-  setViewer(viewer)
-  return viewer
+  return { userId: user.id, email: user.email, role: user.role, sid: row.id, farmName: user.farm_name }
 }
+
+export const currentSession = cache(readSession)
 
 export async function requireUser() {
   const session = await currentSession()

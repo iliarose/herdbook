@@ -345,8 +345,8 @@ async function migrateUsers(db: AsyncDb) {
   await db.exec("CREATE INDEX IF NOT EXISTS animals_user_id ON animals (user_id)")
 }
 
-export async function halterEnabled(): Promise<boolean> {
-  const userId = await viewerId()
+export async function halterEnabled(userId?: number): Promise<boolean> {
+  userId = await viewerId(userId)
   const row = await (await getDb()).prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'halter_enabled'").get(userId) as { value: string } | undefined
   return row?.value === "1"
 }
@@ -375,30 +375,30 @@ async function seedIfEmpty(db: AsyncDb) {
   await run()
 }
 
-export async function listSettings(): Promise<SpeciesSetting[]> {
-  const userId = await viewerId()
+export async function listSettings(userId?: number): Promise<SpeciesSetting[]> {
+  userId = await viewerId(userId)
   return await (await getDb()).prepare("SELECT * FROM species_settings WHERE user_id = ? ORDER BY species").all(userId) as SpeciesSetting[]
 }
 
-export async function settingFor(species: Species): Promise<SpeciesSetting> {
-  const userId = await viewerId()
+export async function settingFor(species: Species, userId?: number): Promise<SpeciesSetting> {
+  userId = await viewerId(userId)
   const row = await (await getDb()).prepare("SELECT * FROM species_settings WHERE user_id = ? AND species = ?").get(userId, species) as SpeciesSetting | undefined
   if (!row) throw new Error(`Missing settings for ${species}`)
   return row
 }
 
-export async function listAnimals(): Promise<Animal[]> {
-  const userId = await viewerId()
+export async function listAnimals(userId?: number): Promise<Animal[]> {
+  userId = await viewerId(userId)
   return await (await getDb()).prepare("SELECT * FROM animals WHERE user_id = ? ORDER BY name COLLATE NOCASE").all(userId) as Animal[]
 }
 
-export async function getAnimal(id: number): Promise<Animal | undefined> {
-  const userId = await viewerId()
+export async function getAnimal(id: number, userId?: number): Promise<Animal | undefined> {
+  userId = await viewerId(userId)
   return await (await getDb()).prepare("SELECT * FROM animals WHERE id = ? AND user_id = ?").get(id, userId) as Animal | undefined
 }
 
-export async function findAnimalsByName(name: string, species?: Species): Promise<Animal[]> {
-  const userId = await viewerId()
+export async function findAnimalsByName(name: string, species?: Species, userId?: number): Promise<Animal[]> {
+  userId = await viewerId(userId)
   if (species) {
     return await (await getDb())
       .prepare("SELECT * FROM animals WHERE user_id = ? AND lower(name) = lower(?) AND species = ? ORDER BY id")
@@ -407,63 +407,63 @@ export async function findAnimalsByName(name: string, species?: Species): Promis
   return await (await getDb()).prepare("SELECT * FROM animals WHERE user_id = ? AND lower(name) = lower(?) ORDER BY id").all(userId, name) as Animal[]
 }
 
-export async function listTreatments(animalId?: number): Promise<Treatment[]> {
-  const userId = await viewerId()
+export async function listTreatments(animalId?: number, userId?: number): Promise<Treatment[]> {
+  userId = await viewerId(userId)
   if (animalId) {
     return await (await getDb()).prepare("SELECT * FROM treatments WHERE user_id = ? AND animal_id = ? ORDER BY given_on DESC, id DESC").all(userId, animalId) as Treatment[]
   }
   return await (await getDb()).prepare("SELECT * FROM treatments WHERE user_id = ? ORDER BY given_on DESC, id DESC").all(userId) as Treatment[]
 }
 
-export async function listVaccines(animalId?: number): Promise<Vaccine[]> {
-  const userId = await viewerId()
+export async function listVaccines(animalId?: number, userId?: number): Promise<Vaccine[]> {
+  userId = await viewerId(userId)
   if (animalId) {
     return await (await getDb()).prepare("SELECT * FROM vaccines WHERE user_id = ? AND animal_id = ? ORDER BY given_on DESC, id DESC").all(userId, animalId) as Vaccine[]
   }
   return await (await getDb()).prepare("SELECT * FROM vaccines WHERE user_id = ? ORDER BY given_on DESC, id DESC").all(userId) as Vaccine[]
 }
 
-export async function listHeats(animalId?: number): Promise<Heat[]> {
-  const userId = await viewerId()
+export async function listHeats(animalId?: number, userId?: number): Promise<Heat[]> {
+  userId = await viewerId(userId)
   if (animalId) {
     return await (await getDb()).prepare("SELECT * FROM heats WHERE user_id = ? AND animal_id = ? ORDER BY observed_on DESC, id DESC").all(userId, animalId) as Heat[]
   }
   return await (await getDb()).prepare("SELECT * FROM heats WHERE user_id = ? ORDER BY observed_on DESC, id DESC").all(userId) as Heat[]
 }
 
-export async function listBreedings(animalId?: number): Promise<Breeding[]> {
-  const userId = await viewerId()
+export async function listBreedings(animalId?: number, userId?: number): Promise<Breeding[]> {
+  userId = await viewerId(userId)
   if (animalId) {
     return await (await getDb()).prepare("SELECT * FROM breedings WHERE user_id = ? AND animal_id = ? ORDER BY bred_on DESC, id DESC").all(userId, animalId) as Breeding[]
   }
   return await (await getDb()).prepare("SELECT * FROM breedings WHERE user_id = ? ORDER BY bred_on DESC, id DESC").all(userId) as Breeding[]
 }
 
-export async function listHooves(animalId?: number): Promise<HoofTrim[]> {
-  const userId = await viewerId()
+export async function listHooves(animalId?: number, userId?: number): Promise<HoofTrim[]> {
+  userId = await viewerId(userId)
   if (animalId) {
     return await (await getDb()).prepare("SELECT * FROM hoof_trims WHERE user_id = ? AND animal_id = ? ORDER BY trimmed_on DESC, id DESC").all(userId, animalId) as HoofTrim[]
   }
   return await (await getDb()).prepare("SELECT * FROM hoof_trims WHERE user_id = ? ORDER BY trimmed_on DESC, id DESC").all(userId) as HoofTrim[]
 }
 
-export async function listNotes(animalId?: number): Promise<HerdNote[]> {
-  const userId = await viewerId()
+export async function listNotes(animalId?: number, userId?: number): Promise<HerdNote[]> {
+  userId = await viewerId(userId)
   if (animalId) {
     return await (await getDb()).prepare("SELECT * FROM herd_notes WHERE user_id = ? AND animal_id = ? ORDER BY year DESC, id DESC").all(userId, animalId) as HerdNote[]
   }
   return await (await getDb()).prepare("SELECT * FROM herd_notes WHERE user_id = ? ORDER BY year DESC, id DESC").all(userId) as HerdNote[]
 }
 
-export async function listButcherCuts(animalId: number): Promise<ButcherCut[]> {
-  const userId = await viewerId()
-  const animal = await getAnimal(animalId)
+export async function listButcherCuts(animalId: number, userId?: number): Promise<ButcherCut[]> {
+  userId = await viewerId(userId)
+  const animal = await getAnimal(animalId, userId)
   if (!animal) return []
   return (await (await getDb()).prepare("SELECT * FROM butcher_cuts WHERE user_id = ? AND animal_id = ? ORDER BY id").all(userId, animalId)) as ButcherCut[]
 }
 
-export async function listImportLog(): Promise<ImportLogEntry[]> {
-  const userId = await viewerId()
+export async function listImportLog(userId?: number): Promise<ImportLogEntry[]> {
+  userId = await viewerId(userId)
   return await (await getDb()).prepare("SELECT * FROM import_log WHERE user_id = ? ORDER BY id").all(userId) as ImportLogEntry[]
 }
 
