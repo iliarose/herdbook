@@ -49,6 +49,8 @@ test("sql.js seeds the notebook and reopens it", async () => {
   const { ensureDatabaseReady } = await import("./sqlite")
   await ensureDatabaseReady()
   const { closeDb, listAnimals } = await import("./db")
+  const { setViewer } = await import("./user-context")
+  setViewer({ userId: 1, email: "roxnwine@gmail.com", role: "owner", sid: "ab".repeat(32), farmName: "Mini Mint Farm" })
   const animals = await listAnimals()
   assert.equal(animals.length, 18)
   assert.ok(animals.some((animal) => animal.name === "Cocoa Puff"))

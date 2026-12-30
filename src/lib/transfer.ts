@@ -16,6 +16,7 @@ import {
 } from "./db"
 import { parseNotebook, type NotebookRow } from "./notebook"
 import { isHalter, isSex, isSpecies, isStatus } from "./species"
+import { viewerId } from "./user-context"
 import type { A2Status, Animal, PolledStatus, Species } from "./types"
 
 const ANIMAL_COLUMNS = [
@@ -333,15 +334,15 @@ export async function importHerdCsv(text: string): Promise<ImportResult> {
             birth_date, birth_height_in, birth_weight, color_notes,
             status, status_date, status_notes, buyer, sale_price, a2_status, polled_status, no_vaccines,
             sire_name, dam_name, current_height_in, notes, halter_status, halter_age_days,
-            created_at, updated_at
+            created_at, updated_at, user_id
           ) VALUES (
             @name, @tag, @species, @sex, @breed, @registered, @association, @registration_number,
             @birth_date, @birth_height_in, @birth_weight, @color_notes,
             @status, @status_date, @status_notes, @buyer, @sale_price, @a2_status, @polled_status, @no_vaccines,
             @sire_name, @dam_name, @current_height_in, @notes, @halter_status, @halter_age_days,
-            @created_at, @updated_at
+            @created_at, @updated_at, @user_id
           )
-        `).run({ ...fields, created_at: now })
+        `).run({ ...fields, created_at: now, user_id: await viewerId() })
         result.animalsCreated++
       }
     }
@@ -406,9 +407,9 @@ async function insertEvent(
     if (existing) return false
       const withdrawal = dateOrWarn(blank(row.withdrawal_date), `Withdrawal date for ${animal.name}`, result)
     await db.prepare(`
-      INSERT INTO treatments (animal_id, name, dose, given_on, route, notes, withdrawal_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(animal.id, eventName, dose, eventDate, blank(row.route), blank(row.event_notes), withdrawal)
+      INSERT INTO treatments (animal_id, name, dose, given_on, route, notes, withdrawal_date, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(animal.id, eventName, dose, eventDate, blank(row.route), blank(row.event_notes), withdrawal, await viewerId())
     return true
   }
   if (type === "vaccine") {
@@ -420,11 +421,12 @@ async function insertEvent(
     }
     const existing = await db.prepare("SELECT id FROM vaccines WHERE animal_id = ? AND name = ? AND given_on = ?").get(animal.id, eventName, eventDate)
     if (existing) return false
-    await db.prepare("INSERT INTO vaccines (animal_id, name, given_on, notes) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO vaccines (animal_id, name, given_on, notes, user_id) VALUES (?, ?, ?, ?, ?)").run(
       animal.id,
       eventName,
       eventDate,
       blank(row.event_notes),
+      await viewerId(),
     )
     return true
   }
@@ -437,11 +439,12 @@ async function insertEvent(
     const existing = await db.prepare("SELECT id FROM heats WHERE animal_id = ? AND observed_on = ?").get(animal.id, eventDate)
     if (existing) return false
     const cycle = numOrNull(row.cycle_days) ?? (await settingFor(animal.species)).cycle_days
-    await db.prepare("INSERT INTO heats (animal_id, observed_on, cycle_days, notes) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO heats (animal_id, observed_on, cycle_days, notes, user_id) VALUES (?, ?, ?, ?, ?)").run(
       animal.id,
       eventDate,
       cycle,
       blank(row.event_notes),
+      await viewerId(),
     )
     return true
   }
@@ -460,8 +463,8 @@ async function insertEvent(
     if (existing) return false
     const linked = sire ? await resolveParent(sire, animal.species, result.warnings, `${animal.name} breeding sire`) : { id: null, name: null }
     await db.prepare(`
-      INSERT INTO breedings (animal_id, bred_on, sire_animal_id, sire_name, gestation_days, notes, outcome)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO breedings (animal_id, bred_on, sire_animal_id, sire_name, gestation_days, notes, outcome, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       animal.id,
       eventDate,
@@ -470,6 +473,7 @@ async function insertEvent(
       numOrNull(row.gestation_days),
       notes,
       blank(row.outcome),
+      await viewerId(),
     )
     return true
   }
@@ -482,11 +486,12 @@ async function insertEvent(
     const existing = await db.prepare("SELECT id FROM hoof_trims WHERE animal_id = ? AND trimmed_on = ?").get(animal.id, eventDate)
     if (existing) return false
     const interval = numOrNull(row.interval_days) ?? (await settingFor(animal.species)).hoof_interval_days
-    await db.prepare("INSERT INTO hoof_trims (animal_id, trimmed_on, interval_days, notes) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO hoof_trims (animal_id, trimmed_on, interval_days, notes, user_id) VALUES (?, ?, ?, ?, ?)").run(
       animal.id,
       eventDate,
       interval,
       blank(row.event_notes),
+      await viewerId(),
     )
     return true
   }
@@ -501,7 +506,7 @@ async function insertEvent(
       .prepare("SELECT id FROM herd_notes WHERE animal_id = ? AND note = ? AND ifnull(year, -1) = ifnull(?, -1)")
       .get(animal.id, note, year)
     if (existing) return false
-    await db.prepare("INSERT INTO herd_notes (animal_id, year, note, source) VALUES (?, ?, ?, 'csv')").run(animal.id, year, note)
+    await db.prepare("INSERT INTO herd_notes (animal_id, year, note, source, user_id) VALUES (?, ?, ?, 'csv', ?)").run(animal.id, year, note, await viewerId())
     return true
   }
   result.warnings.push(`Unknown record type "${type}".`)
@@ -515,9 +520,9 @@ async function upsertCattle(db: AsyncDb, name: string, sexIfNew: "female" | "mal
   if (matches.length === 1) return matches[0]
   if (matches.length > 1) return matches[0]
   const result = await db.prepare(`
-    INSERT INTO animals (name, species, sex, status, created_at, updated_at)
-    VALUES (?, 'cattle', ?, 'active', ?, ?)
-  `).run(name, sexIfNew, now, now)
+    INSERT INTO animals (name, species, sex, status, created_at, updated_at, user_id)
+    VALUES (?, 'cattle', ?, 'active', ?, ?, ?)
+  `).run(name, sexIfNew, now, now, await viewerId())
   return (await findAnimalsByName(name, "cattle")).find((animal) => animal.id === Number(result.lastInsertRowid)) as Animal
 }
 
@@ -623,10 +628,10 @@ async function applyCalfRow(
   await db.prepare(`
     INSERT INTO animals (
       name, species, sex, birth_date, birth_height_in, dam_animal_id, dam_name, sire_animal_id, sire_name,
-      created_at, updated_at
+      created_at, updated_at, user_id
     ) VALUES (
       @name, 'cattle', 'unknown', @birth_date, @birth_height_in, @dam_id, @dam_name, @sire_id, @sire_name,
-      @created_at, @updated_at
+      @created_at, @updated_at, @user_id
     )
   `).run({
     name: row.calf,
@@ -638,5 +643,6 @@ async function applyCalfRow(
     sire_name: sireName,
     created_at: now,
     updated_at: now,
+    user_id: await viewerId(),
   })
 }

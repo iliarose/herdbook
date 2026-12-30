@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { Suspense } from "react"
 import { HerdFilters } from "@/components/herd-filters"
+import { HerdImport } from "@/components/herd-import-loader"
 import { listAnimals } from "@/lib/db"
 import { formatDate } from "@/lib/dates"
 import { deathCauseLabel, meatWord } from "@/lib/outcomes"
@@ -49,13 +50,19 @@ export default async function HerdPage({
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading filters…</p>}>
         <HerdFilters />
       </Suspense>
-      {animals.length === 0 ? (
+      {all.length === 0 ? (
+        <section className="grid gap-3 rounded-xl bg-card px-4 py-6 ring-1 ring-foreground/10">
+          <h2 className="text-2xl">Your book is empty</h2>
+          <p className="text-sm text-muted-foreground">Start with one animal, or bring in a spreadsheet. This book is only yours.</p>
+          <Link href="/animals/new" className="inline-flex h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
+            Add your first animal
+          </Link>
+        </section>
+      ) : animals.length === 0 ? (
         <p className="rounded-xl bg-card px-4 py-6 text-sm text-muted-foreground ring-1 ring-foreground/10">
-          {all.length === 0
-            ? "The book is empty. Add an animal, or import a CSV from Data."
-            : status === "active"
-              ? "No active animals match. Sold, butchered, and deceased animals stay in the book — change the status filter to see them."
-              : "No animals match this search."}
+          {status === "active"
+            ? "No active animals match. Sold, butchered, and deceased animals stay in the book — change the status filter to see them."
+            : "No animals match this search."}
         </p>
       ) : (
         <ul className="grid gap-2">
@@ -66,6 +73,7 @@ export default async function HerdPage({
           ))}
         </ul>
       )}
+      <HerdImport />
     </div>
   )
 }

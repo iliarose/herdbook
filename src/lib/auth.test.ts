@@ -8,22 +8,24 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "herd-auth-"))
 process.env.DATABASE_PATH = path.join(dir, "herd.sqlite")
 process.env.HERDBOOK_SQLITE = "node"
 process.env.SESSION_SECRET = "test-secret"
-delete process.env.HERDBOOK_PASSWORD
+process.env.HERDBOOK_PASSWORD = "barn-key"
 
-test("scrypt hash, env password, and login rate limit", async () => {
+test("owner password, pbkdf2, and login rate limit", async () => {
   const auth = await import("./auth")
-  const stored = auth.hashPassword("pasture-gate")
-  assert.equal(auth.verifyScrypt("pasture-gate", stored), true)
-  assert.equal(auth.verifyScrypt("wrong-gate", stored), false)
+  const stored = await auth.hashPassword("pasture-gate")
+  assert.equal(stored.startsWith("pbkdf2$100000$"), true)
+  assert.equal(await auth.verifyPasswordHash("pasture-gate", stored), true)
+  assert.equal(await auth.verifyPasswordHash("wrong-gate", stored), false)
   assert.equal(auth.safeNext("//evil.example"), "/")
   assert.equal(auth.safeNext("/animals/3"), "/animals/3")
   assert.equal(auth.safeNext("/login"), "/")
 
-  process.env.HERDBOOK_PASSWORD = "barn-key"
-  assert.equal(await auth.passwordConfigured(), true)
-  assert.equal(await auth.passwordMatches("barn-key"), true)
-  assert.equal(await auth.passwordMatches("other"), false)
-  delete process.env.HERDBOOK_PASSWORD
+  const owner = await auth.findUserByEmail("Roxnwine@gmail.com")
+  assert.equal(owner?.id, 1)
+  assert.equal(owner?.role, "owner")
+  assert.equal(owner?.password_hash, null)
+  assert.equal(await auth.passwordMatches(owner!, "barn-key"), true)
+  assert.equal(await auth.passwordMatches(owner!, "other"), false)
 
   assert.equal(await auth.loginBlocked("198.51.100.4"), false)
   for (let i = 0; i < 8; i += 1) await auth.recordLoginFailure("198.51.100.4")
@@ -33,17 +35,19 @@ test("scrypt hash, env password, and login rate limit", async () => {
   assert.equal(await auth.loginBlocked("198.51.100.4"), false)
 })
 
-test("session token signature expires and rejects tampering", async () => {
+test("session token carries the user and rejects tampering", async () => {
   const tokenLib = await import("./session-token")
   const exp = Math.floor(Date.now() / 1000) + 60
-  const sid = "ab".repeat(32)
-  const token = await tokenLib.signToken(sid, exp, "test-secret")
+  const claims = { sid: "ab".repeat(32), userId: 1, email: "roxnwine@gmail.com", role: "owner" as const, exp }
+  const token = await tokenLib.signToken(claims, "test-secret")
   const parsed = await tokenLib.verifyToken(token, "test-secret")
-  assert.equal(parsed?.sid, sid)
+  assert.equal(parsed?.userId, 1)
+  assert.equal(parsed?.email, "roxnwine@gmail.com")
+  assert.equal(parsed?.role, "owner")
   assert.equal(await tokenLib.verifyToken(token, "other-secret"), null)
-  const [id, stamp, signature] = token.split(".")
-  assert.equal(await tokenLib.verifyToken(`${id}.${stamp}.${signature.slice(0, -1)}0`, "test-secret"), null)
-  const expired = await tokenLib.signToken(sid, Math.floor(Date.now() / 1000) - 10, "test-secret")
+  const [payload, signature] = token.split(".")
+  assert.equal(await tokenLib.verifyToken(`${payload}.${signature.slice(0, -1)}0`, "test-secret"), null)
+  const expired = await tokenLib.signToken({ ...claims, exp: Math.floor(Date.now() / 1000) - 10 }, "test-secret")
   assert.equal(await tokenLib.verifyToken(expired, "test-secret"), null)
   assert.equal(tokenLib.sessionSecret(), "test-secret")
 })

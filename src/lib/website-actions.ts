@@ -1,7 +1,7 @@
 "use server"
 
 import type { AsyncDb } from "./async-db"
-import { requireUser } from "./auth"
+import { requireOwner } from "./auth"
 import { revalidatePath } from "next/cache"
 import { getDb, nowStamp } from "./db"
 import { assertPhoto, MmfError, slugify, type SiteFavorite, type SiteProduct, type SiteRecipe } from "./mmf"
@@ -37,7 +37,7 @@ function asLines(value: string | null): string[] {
 }
 
 export async function saveMmfSettings(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const base = text(form, "base_url") || "https://minimintfarm.com/api"
   await saveWebsiteSettings(await getDb(), base, text(form, "api_key"))
   refresh()
@@ -45,7 +45,7 @@ export async function saveMmfSettings(form: FormData): Promise<ActionResult> {
 }
 
 export async function testWebsiteConnection(): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   try {
     const rows = (await clientFromSettings()).request("GET", "/animals")
     const count = Array.isArray(rows) ? rows.length : 0
@@ -67,7 +67,7 @@ async function saveAnimalWebsiteFields(form: FormData, id: number) {
 }
 
 export async function saveAnimalWebsite(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const id = Number(text(form, "id"))
   if (!await getAnimalWeb(await getDb(), id)) return { error: "That animal is no longer in the book." }
   saveAnimalWebsiteFields(form, id)
@@ -76,7 +76,7 @@ export async function saveAnimalWebsite(form: FormData): Promise<ActionResult> {
 }
 
 export async function publishAnimalAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const id = Number(text(form, "id"))
   if (!await getAnimalWeb(await getDb(), id)) return { error: "That animal is no longer in the book." }
   saveAnimalWebsiteFields(form, id)
@@ -93,7 +93,7 @@ export async function publishAnimalAction(form: FormData): Promise<ActionResult>
 }
 
 export async function removeAnimalWebsiteAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const id = Number(text(form, "id"))
   try {
     await removeAnimalFromWebsite(id)
@@ -105,7 +105,7 @@ export async function removeAnimalWebsiteAction(form: FormData): Promise<ActionR
 }
 
 export async function uploadWebsitePhoto(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const kind = text(form, "kind") || "animal"
   const ownerId = Number(text(form, "owner_id"))
   const file = form.get("photo")
@@ -116,19 +116,21 @@ export async function uploadWebsitePhoto(form: FormData): Promise<ActionResult> 
     return { error: error instanceof MmfError ? error.message : "That photo cannot be uploaded." }
   }
   const bytes = Buffer.from(await file.arrayBuffer())
-  const stored = await savePhotoFile(kind, ownerId, file.name, bytes)
+  const userId = (await requireOwner()).userId
+  const stored = await savePhotoFile(userId, kind, ownerId, file.name, bytes)
   await (await getDb())
-    .prepare("INSERT INTO website_photos (kind, owner_id, filename, alt, mime, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(kind, ownerId, stored, text(form, "alt"), file.type || "image/jpeg", nowStamp())
+    .prepare("INSERT INTO website_photos (kind, owner_id, filename, alt, mime, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(kind, ownerId, stored, text(form, "alt"), file.type || "image/jpeg", nowStamp(), userId)
   refresh()
   return { ok: true, message: "Photo saved in Herd Book. Publish or update to send it to the website." }
 }
 
 export async function deleteWebsitePhoto(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const id = Number(text(form, "photo_id"))
   const db = await getDb()
-  const photo = await db.prepare("SELECT * FROM website_photos WHERE id = ?").get(id) as
+  const userId = (await requireOwner()).userId
+  const photo = await db.prepare("SELECT * FROM website_photos WHERE id = ? AND user_id = ?").get(id, userId) as
     | { id: number; kind: string; owner_id: number; filename: string; remote_name: string | null }
     | undefined
   if (!photo) return { error: "That photo is already gone." }
@@ -143,8 +145,8 @@ export async function deleteWebsitePhoto(form: FormData): Promise<ActionResult> 
       }
     }
   }
-  await deletePhotoFile(photo.kind, photo.owner_id, photo.filename)
-  await db.prepare("DELETE FROM website_photos WHERE id = ?").run(id)
+  await deletePhotoFile(userId, photo.kind, photo.owner_id, photo.filename)
+  await db.prepare("DELETE FROM website_photos WHERE id = ? AND user_id = ?").run(id, userId)
   refresh()
   return { ok: true, message: "Photo removed." }
 }
@@ -156,7 +158,7 @@ async function ownerSiteId(db: AsyncDb, kind: string, ownerId: number): Promise<
 }
 
 export async function linkWebsiteAnimalsAction(): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   try {
     const notes = await linkAnimals()
     refresh()
@@ -172,7 +174,7 @@ async function linkAnimals() {
 }
 
 export async function importWebsiteCollection(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const kind = text(form, "kind")
   if (kind !== "product" && kind !== "favorite" && kind !== "recipe") return { error: "Choose products, favorites, or recipes." }
   const pathName = kind === "product" ? "/products" : kind === "favorite" ? "/favorites" : "/recipes"
@@ -187,7 +189,7 @@ export async function importWebsiteCollection(form: FormData): Promise<ActionRes
 }
 
 export async function saveProduct(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const id = text(form, "id")
   const db = await getDb()
   const fields = {
@@ -207,7 +209,7 @@ export async function saveProduct(form: FormData): Promise<ActionResult> {
 }
 
 export async function publishProductAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const saved = await saveProduct(form)
   if ("error" in saved) return saved
   const id = Number(text(form, "id") || lastId("farm_products"))
@@ -233,7 +235,7 @@ export async function publishProductAction(form: FormData): Promise<ActionResult
 }
 
 export async function removeProductAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   try {
     await removeRecord("product", Number(text(form, "id")))
     refresh()
@@ -244,7 +246,7 @@ export async function removeProductAction(form: FormData): Promise<ActionResult>
 }
 
 export async function saveFavorite(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const id = text(form, "id")
   const fields = {
     name: text(form, "name") || "",
@@ -262,7 +264,7 @@ export async function saveFavorite(form: FormData): Promise<ActionResult> {
 }
 
 export async function publishFavoriteAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const saved = await saveFavorite(form)
   if ("error" in saved) return saved
   const id = Number(text(form, "id") || lastId("farm_favorites"))
@@ -286,7 +288,7 @@ export async function publishFavoriteAction(form: FormData): Promise<ActionResul
 }
 
 export async function removeFavoriteAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   try {
     await removeRecord("favorite", Number(text(form, "id")))
     refresh()
@@ -297,7 +299,7 @@ export async function removeFavoriteAction(form: FormData): Promise<ActionResult
 }
 
 export async function saveRecipe(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const title = text(form, "title") || ""
   if (!title) return { error: "A recipe needs a title." }
   const slug = text(form, "slug") || slugify(title)
@@ -323,7 +325,7 @@ export async function saveRecipe(form: FormData): Promise<ActionResult> {
 }
 
 export async function publishRecipeAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   const saved = await saveRecipe(form)
   if ("error" in saved) return saved
   const id = Number(text(form, "id") || lastId("farm_recipes"))
@@ -354,7 +356,7 @@ export async function publishRecipeAction(form: FormData): Promise<ActionResult>
 }
 
 export async function removeRecipeAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  await requireOwner()
   try {
     await removeRecord("recipe", Number(text(form, "id")))
     refresh()
@@ -370,7 +372,7 @@ async function lastId(table: string): Promise<number> {
 }
 
 export async function previewToSiteAnimal(id: number) {
-  await requireUser()
+  await requireOwner()
   const animal = await getAnimalWeb(await getDb(), id)
   if (!animal) return null
   return await toSiteAnimal(await getDb(), animal)

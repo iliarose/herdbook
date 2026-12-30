@@ -4,6 +4,7 @@ import { AnimalRecords } from "@/components/animal-records"
 import { ButcherPanel, DeathPanel } from "@/components/outcome-panels"
 import { SalePanel } from "@/components/sale-panel"
 import { WebsitePanel } from "@/components/website-panel"
+import { requireUser } from "@/lib/auth"
 import { getAnimalWeb } from "@/lib/mmf-sync"
 import {
   halterEnabled,
@@ -109,7 +110,7 @@ export default async function AnimalPage({ params }: { params: Promise<{ id: str
         {await halterEnabled() && animal.sex === "female" ? <Fact label="Halter" value={halterLabel(animal.halter_status)} /> : null}
       </dl>
 
-      {(await getAnimalWeb(await getDb(), animal.id)) ? <WebsitePanel animal={(await getAnimalWeb(await getDb(), animal.id))!} /> : null}
+      {(await requireUser()).role === "owner" && (await getAnimalWeb(await getDb(), animal.id)) ? <WebsitePanel animal={(await getAnimalWeb(await getDb(), animal.id))!} /> : null}
 
       <SalePanel
         id={animal.id}

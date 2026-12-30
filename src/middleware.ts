@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { COOKIE_NAME, sessionSecret, verifyToken } from "./lib/session-token"
 
-const OPEN = new Set(["/login", "/api/login", "/api/logout"])
+const OPEN = new Set(["/login", "/signup", "/api/login", "/api/signup", "/api/logout"])
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl

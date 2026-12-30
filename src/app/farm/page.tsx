@@ -3,6 +3,7 @@ import { FormBox } from "@/components/form-box"
 import { PhotoFileInput } from "@/components/photo-file"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { requireOwner } from "@/lib/auth"
 import { getDb } from "@/lib/db"
 import {
   publishFavoriteAction,
@@ -17,10 +18,11 @@ import {
 const field = "h-11 bg-card text-base md:text-base"
 
 export default async function FarmPage() {
+  await requireOwner()
   const db = await getDb()
-  const products = await db.prepare("SELECT * FROM farm_products ORDER BY sort_order, name").all() as Record<string, string | number | null>[]
-  const favorites = await db.prepare("SELECT * FROM farm_favorites ORDER BY name").all() as Record<string, string | null>[]
-  const recipes = await db.prepare("SELECT * FROM farm_recipes ORDER BY title").all() as Record<string, string | null>[]
+  const products = await db.prepare("SELECT * FROM farm_products WHERE user_id = 1 ORDER BY sort_order, name").all() as Record<string, string | number | null>[]
+  const favorites = await db.prepare("SELECT * FROM farm_favorites WHERE user_id = 1 ORDER BY name").all() as Record<string, string | null>[]
+  const recipes = await db.prepare("SELECT * FROM farm_recipes WHERE user_id = 1 ORDER BY title").all() as Record<string, string | null>[]
   return (
     <div className="grid gap-8">
       <div>

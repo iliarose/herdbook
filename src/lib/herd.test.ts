@@ -173,6 +173,8 @@ test("calving layout keeps every named calf and no dash calf", () => {
 test("seeded herd matches the notebook", async () => {
   const { closeDb, getAnimal, listAnimals, listBreedings, listImportLog, listNotes } = await import("./db")
   const { exportHerdCsv, exportRecordsCsv, importHerdCsv, importNotebook } = await import("./transfer")
+  const { setViewer } = await import("./user-context")
+  setViewer({ userId: 1, email: "roxnwine@gmail.com", role: "owner", sid: "ab".repeat(32), farmName: "Mini Mint Farm" })
   const animals = await listAnimals()
   assert.equal(animals.length, 18)
   const names = animals.map((animal) => animal.name).sort()
@@ -321,6 +323,7 @@ function fakeAnimal(overrides: Partial<Animal> & Pick<Animal, "id" | "sex" | "bi
     processing_cost: null,
     cut_sheet_key: null,
     cut_sheet_name: null,
+    user_id: 1,
     registered: null,
     association: null,
     registration_number: null,

@@ -14,9 +14,10 @@ function sheetMime(name: string) {
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   if (!(await currentSession())) return NextResponse.json({ error: "Sign in required." }, { status: 401 })
   const { id } = await context.params
+  const session = await currentSession()
   const animal = await getAnimal(Number(id))
-  if (!animal?.cut_sheet_key) return new Response("Not found", { status: 404 })
-  const bytes = await readPhotoFile("cut-sheet", animal.id, animal.cut_sheet_key)
+  if (!session || !animal?.cut_sheet_key) return new Response("Not found", { status: 404 })
+  const bytes = await readPhotoFile(session.userId, "cut-sheet", animal.id, animal.cut_sheet_key)
   if (!bytes) return new Response("Not found", { status: 404 })
   const name = animal.cut_sheet_name || "cut-sheet"
   return new Response(Buffer.from(bytes), {
