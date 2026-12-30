@@ -12,6 +12,7 @@ import {
   settingFor,
 } from "./db"
 import { CUT_SHEET_MAX_BYTES, normalizeCuts, sumLb } from "./cut-sheet"
+import { normalizeBirthDate } from "./herd-sheet"
 import { isDeathCause } from "./outcomes"
 import { deletePhotoFile, savePhotoFile } from "./photos"
 import { isHalter, isSex, isSpecies, isStatus, SPECIES_DEFAULTS } from "./species"
@@ -163,8 +164,8 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
         sire_animal_id=@sire_animal_id, sire_name=@sire_name, dam_animal_id=@dam_animal_id, dam_name=@dam_name,
         current_height_in=@current_height_in, notes=@notes, halter_status=@halter_status,
         halter_age_days=@halter_age_days, updated_at=@updated_at
-      WHERE id=@id
-    `).run({ ...fields, id })
+      WHERE id=@id AND user_id=@user_id
+    `).run({ ...fields, id, user_id: (await requireUser()).userId })
   } else {
     const result = await db.prepare(`
       INSERT INTO animals (
@@ -172,15 +173,15 @@ export async function saveAnimal(form: FormData): Promise<ActionResult> {
         birth_date, birth_height_in, birth_weight, color_notes,
         status, status_date, status_notes, buyer, sale_price, a2_status, polled_status, no_vaccines,
         sire_animal_id, sire_name, dam_animal_id, dam_name, current_height_in, notes,
-        halter_status, halter_age_days, created_at, updated_at
+        halter_status, halter_age_days, created_at, updated_at, user_id
       ) VALUES (
         @name, @tag, @species, @sex, @breed, @registered, @association, @registration_number,
         @birth_date, @birth_height_in, @birth_weight, @color_notes,
         @status, @status_date, @status_notes, @buyer, @sale_price, @a2_status, @polled_status, @no_vaccines,
         @sire_animal_id, @sire_name, @dam_animal_id, @dam_name, @current_height_in, @notes,
-        @halter_status, @halter_age_days, @created_at, @updated_at
+        @halter_status, @halter_age_days, @created_at, @updated_at, @user_id
       )
-    `).run({ ...fields, created_at: now })
+    `).run({ ...fields, created_at: now, user_id: (await requireUser()).userId })
     savedId = Number(result.lastInsertRowid)
   }
   refresh()
@@ -304,22 +305,23 @@ async function takeCutSheet(form: FormData, animal: Animal): Promise<{ key: stri
   const name = file.name || "cut-sheet.csv"
   if (!/\.(xlsx|xls|csv)$/i.test(name)) return { error: "Upload an .xlsx, .xls, or .csv cut sheet." }
   if (file.size > CUT_SHEET_MAX_BYTES) return { error: "Cut sheets must be 5 MB or smaller." }
-  const key = await savePhotoFile("cut-sheet", animal.id, name, new Uint8Array(await file.arrayBuffer()))
+  const key = await savePhotoFile((await requireUser()).userId, "cut-sheet", animal.id, name, new Uint8Array(await file.arrayBuffer()))
   return { key, name }
 }
 
 async function writeCuts(animalId: number, rows: NonNullable<ReturnType<typeof normalizeCuts>>) {
   const db = await getDb()
   await db.prepare("DELETE FROM butcher_cuts WHERE animal_id = ?").run(animalId)
-  const insert = db.prepare("INSERT INTO butcher_cuts (animal_id, cut, lb, packages, price, notes) VALUES (?, ?, ?, ?, ?, ?)")
-  for (const row of rows) await insert.run(animalId, row.cut, row.lb, row.packages, row.price, row.notes)
+  const userId = (await requireUser()).userId
+  const insert = db.prepare("INSERT INTO butcher_cuts (animal_id, cut, lb, packages, price, notes, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  for (const row of rows) await insert.run(animalId, row.cut, row.lb, row.packages, row.price, row.notes, userId)
 }
 
 async function dropCutSheet(animal: Animal) {
   await (await getDb()).prepare("DELETE FROM butcher_cuts WHERE animal_id = ?").run(animal.id)
   if (animal.cut_sheet_key) {
     try {
-      await deletePhotoFile("cut-sheet", animal.id, animal.cut_sheet_key)
+      await deletePhotoFile((await requireUser()).userId, "cut-sheet", animal.id, animal.cut_sheet_key)
     } catch {
       // The file may already be gone.
     }
@@ -366,7 +368,7 @@ export async function markButchered(form: FormData): Promise<ActionResult> {
   if (sheet) {
     if (animal.cut_sheet_key && animal.cut_sheet_key !== sheet.key) {
       try {
-        await deletePhotoFile("cut-sheet", id, animal.cut_sheet_key)
+        await deletePhotoFile((await requireUser()).userId, "cut-sheet", id, animal.cut_sheet_key)
       } catch {
         // The previous file may already be gone.
       }
@@ -436,7 +438,7 @@ export async function saveCutSheet(form: FormData): Promise<ActionResult> {
   if (sheet) {
     if (animal.cut_sheet_key && animal.cut_sheet_key !== sheet.key) {
       try {
-        await deletePhotoFile("cut-sheet", id, animal.cut_sheet_key)
+        await deletePhotoFile((await requireUser()).userId, "cut-sheet", id, animal.cut_sheet_key)
       } catch {
         // The previous file may already be gone.
       }
@@ -456,7 +458,7 @@ export async function deleteAnimal(form: FormData): Promise<ActionResult> {
   if (!animal) return { error: "That animal is already gone." }
   if (animal.cut_sheet_key) {
     try {
-      await deletePhotoFile("cut-sheet", id, animal.cut_sheet_key)
+      await deletePhotoFile((await requireUser()).userId, "cut-sheet", id, animal.cut_sheet_key)
     } catch {
       // The file may already be gone.
     }
@@ -500,9 +502,9 @@ export async function saveTreatment(form: FormData): Promise<ActionResult> {
     `).run(...fields.slice(0, 6), Number(id), animal.id)
   } else {
     await db.prepare(`
-      INSERT INTO treatments (name, dose, given_on, route, notes, withdrawal_date, animal_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(...fields)
+      INSERT INTO treatments (name, dose, given_on, route, notes, withdrawal_date, animal_id, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(...fields, (await requireUser()).userId)
   }
   refresh()
   return { ok: true }
@@ -536,11 +538,12 @@ export async function saveVaccine(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    await db.prepare("INSERT INTO vaccines (name, given_on, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO vaccines (name, given_on, notes, animal_id, user_id) VALUES (?, ?, ?, ?, ?)").run(
       name,
       given.value,
       text(form, "notes"),
       animal.id,
+      (await requireUser()).userId,
     )
   }
   refresh()
@@ -578,11 +581,12 @@ export async function saveHeat(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    await db.prepare("INSERT INTO heats (observed_on, cycle_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO heats (observed_on, cycle_days, notes, animal_id, user_id) VALUES (?, ?, ?, ?, ?)").run(
       observed.value,
       days,
       text(form, "notes"),
       animal.id,
+      (await requireUser()).userId,
     )
   }
   refresh()
@@ -636,11 +640,11 @@ export async function saveBreeding(form: FormData): Promise<ActionResult> {
   } else {
     await db.prepare(`
       INSERT INTO breedings (
-        bred_on, sire_animal_id, sire_name, gestation_days, notes, actual_birth_date, outcome, animal_id
+        bred_on, sire_animal_id, sire_name, gestation_days, notes, actual_birth_date, outcome, animal_id, user_id
       ) VALUES (
-        @bred_on, @sire_animal_id, @sire_name, @gestation_days, @notes, @actual_birth_date, @outcome, @animal_id
+        @bred_on, @sire_animal_id, @sire_name, @gestation_days, @notes, @actual_birth_date, @outcome, @animal_id, @user_id
       )
-    `).run(fields)
+    `).run({ ...fields, user_id: (await requireUser()).userId })
   }
   refresh()
   return { ok: true }
@@ -677,11 +681,12 @@ export async function saveHoof(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    await db.prepare("INSERT INTO hoof_trims (trimmed_on, interval_days, notes, animal_id) VALUES (?, ?, ?, ?)").run(
+    await db.prepare("INSERT INTO hoof_trims (trimmed_on, interval_days, notes, animal_id, user_id) VALUES (?, ?, ?, ?, ?)").run(
       trimmed.value,
       days,
       text(form, "notes"),
       animal.id,
+      (await requireUser()).userId,
     )
   }
   refresh()
@@ -715,7 +720,7 @@ export async function saveNote(form: FormData): Promise<ActionResult> {
       animal.id,
     )
   } else {
-    await db.prepare("INSERT INTO herd_notes (note, year, source, animal_id) VALUES (?, ?, 'manual', ?)").run(note, year.value, animal.id)
+    await db.prepare("INSERT INTO herd_notes (note, year, source, animal_id, user_id) VALUES (?, ?, 'manual', ?, ?)").run(note, year.value, animal.id, (await requireUser()).userId)
   }
   refresh()
   return { ok: true }
@@ -750,22 +755,60 @@ export async function saveSettings(form: FormData): Promise<ActionResult> {
       await db.prepare(`
         UPDATE species_settings
         SET cycle_days=?, gestation_days=?, hoof_interval_days=?, halter_start_age_days=?
-        WHERE species=?
-      `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), Math.round(halter), species)
+        WHERE user_id=? AND species=?
+      `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), Math.round(halter), (await requireUser()).userId, species)
     } else {
       await db.prepare(`
         UPDATE species_settings
         SET cycle_days=?, gestation_days=?, hoof_interval_days=?
-        WHERE species=?
-      `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), species)
+        WHERE user_id=? AND species=?
+      `).run(Math.round(cycle), Math.round(gestation), Math.round(hoof), (await requireUser()).userId, species)
     }
   }
   await db.prepare(`
-    INSERT INTO meta (key, value) VALUES ('halter_enabled', ?)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value
-  `).run(text(form, "halter_enabled") === "1" ? "1" : "0")
+    INSERT INTO user_settings (user_id, key, value) VALUES (?, 'halter_enabled', ?)
+    ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value
+  `).run((await requireUser()).userId, text(form, "halter_enabled") === "1" ? "1" : "0")
   refresh()
   return { ok: true, message: "Defaults saved. New logs use these numbers. Dates already saved on a heat, breeding, or trim stay as they were." }
+}
+
+export async function importSpreadsheet(rows: { name: string; species: string; sex: string; breed: string; tag: string; birthDate: string; status: string; sire: string; dam: string; registered: string; notes: string }[]): Promise<ActionResult> {
+  const session = await requireUser()
+  if (!Array.isArray(rows) || rows.length === 0) return { error: "Add at least one animal row." }
+  if (rows.length > 500) return { error: "Import 500 animals or fewer at a time." }
+  const db = await getDb()
+  const now = nowStamp()
+  let added = 0
+  for (const row of rows) {
+    const name = row.name?.trim()
+    if (!name) continue
+    const species = row.species?.trim().toLowerCase()
+    const sex = row.sex?.trim().toLowerCase() || "unknown"
+    const status = row.status?.trim().toLowerCase() || "active"
+    if (!isSpecies(species)) return { error: `${name} needs a species: cattle, sheep, goat, pig, or horse.` }
+    if (!isSex(sex)) return { error: `${name} needs a sex of female, male, or unknown.` }
+    if (!isStatus(status)) return { error: `${name} needs a status of active, sold, butchered, or deceased.` }
+    const birthRaw = row.birthDate?.trim() || ""
+    const birth = birthRaw ? normalizeBirthDate(birthRaw) : null
+    if (birth && !isIsoDate(birth)) return { error: `${name} needs a birth date like 2024-04-02.` }
+    const registeredText = row.registered?.trim().toLowerCase()
+    const registered = registeredText === "yes" || registeredText === "1" || registeredText === "true" ? 1 : registeredText === "no" || registeredText === "0" || registeredText === "false" ? 0 : null
+    await db.prepare(`
+      INSERT INTO animals (name, species, sex, breed, tag, birth_date, status, sire_name, dam_name, registered, notes, created_at, updated_at, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(name, species, sex, row.breed?.trim() || null, row.tag?.trim() || null, birth, status, row.sire?.trim() || null, row.dam?.trim() || null, registered, row.notes?.trim() || null, now, now, session.userId)
+    added += 1
+  }
+  const herd = await listAnimals()
+  for (const animal of herd) {
+    const sire = animal.sire_name ? herd.find((item) => item.id !== animal.id && item.name.toLowerCase() === animal.sire_name!.toLowerCase()) : undefined
+    const dam = animal.dam_name ? herd.find((item) => item.id !== animal.id && item.name.toLowerCase() === animal.dam_name!.toLowerCase()) : undefined
+    if (!animal.sire_animal_id && sire) await db.prepare("UPDATE animals SET sire_animal_id = ? WHERE id = ? AND user_id = ?").run(sire.id, animal.id, session.userId)
+    if (!animal.dam_animal_id && dam) await db.prepare("UPDATE animals SET dam_animal_id = ? WHERE id = ? AND user_id = ?").run(dam.id, animal.id, session.userId)
+  }
+  refresh()
+  return { ok: true, message: `${added} animals added to your book.` }
 }
 
 export async function importCsvAction(form: FormData): Promise<ActionResult> {
@@ -790,7 +833,8 @@ export async function importCsvAction(form: FormData): Promise<ActionResult> {
 }
 
 export async function importNotebookAction(form: FormData): Promise<ActionResult> {
-  await requireUser()
+  const session = await requireUser()
+  if (session.role !== "owner") return { error: "The notebook import belongs to the Mini Mint Farm book." }
   const body = text(form, "notebook")
   if (!body) return { error: "Paste the calving rows first." }
   const result = await importNotebook(body, text(form, "add_sires") === "1")

@@ -8,7 +8,11 @@ type PhotoKv = {
   delete(key: string): Promise<void>
 }
 
-function uploadDir(kind: string, ownerId: number) {
+function uploadDir(userId: number, kind: string, ownerId: number) {
+  return path.join(process.cwd(), "data", "uploads", `user_${userId}`, kind, String(ownerId))
+}
+
+function legacyDir(kind: string, ownerId: number) {
   return path.join(process.cwd(), "data", "uploads", kind, String(ownerId))
 }
 
@@ -20,37 +24,48 @@ async function photoKv(): Promise<PhotoKv> {
   return kv
 }
 
-export async function savePhotoFile(kind: string, ownerId: number, filename: string, bytes: Uint8Array) {
+export async function savePhotoFile(userId: number, kind: string, ownerId: number, filename: string, bytes: Uint8Array) {
   const safe = filename.replace(/[^a-zA-Z0-9._-]+/g, "-") || "photo.jpg"
   const stored = `${Date.now()}-${safe}`
   if (onWorkers()) {
-    const key = `photo/${kind}/${ownerId}/${stored}`
+    const key = `user_${userId}/photo/${kind}/${ownerId}/${stored}`
     await (await photoKv()).put(key, bytes)
     return key
   }
-  const dir = uploadDir(kind, ownerId)
+  const dir = uploadDir(userId, kind, ownerId)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, stored), bytes)
   return stored
 }
 
-export async function readPhotoFile(kind: string, ownerId: number, filename: string) {
-  if (onWorkers() || filename.startsWith("photo/")) {
+function legacyReadable(userId: number, filename: string) {
+  if (filename.startsWith(`user_${userId}/`)) return true
+  if (userId === 1 && (filename.startsWith("photo/") || !filename.includes("/"))) return true
+  return false
+}
+
+export async function readPhotoFile(userId: number, kind: string, ownerId: number, filename: string) {
+  if (!legacyReadable(userId, filename) && !filename.startsWith(`user_${userId}/`)) return null
+  if (onWorkers() || filename.startsWith("photo/") || filename.startsWith("user_")) {
     const bytes = await (await photoKv()).get(filename, "arrayBuffer")
     return bytes ? new Uint8Array(bytes) : null
   }
-  const file = path.resolve(uploadDir(kind, ownerId), filename)
+  const preferred = path.resolve(uploadDir(userId, kind, ownerId), filename)
+  const legacy = path.resolve(legacyDir(kind, ownerId), filename)
   const root = path.resolve(process.cwd(), "data", "uploads")
+  const file = fs.existsSync(preferred) ? preferred : userId === 1 ? legacy : preferred
   if (!file.startsWith(root) || !fs.existsSync(file)) return null
   return new Uint8Array(fs.readFileSync(file))
 }
 
-export async function deletePhotoFile(kind: string, ownerId: number, filename: string) {
-  if (onWorkers() || filename.startsWith("photo/")) {
+export async function deletePhotoFile(userId: number, kind: string, ownerId: number, filename: string) {
+  if (!legacyReadable(userId, filename) && !filename.startsWith(`user_${userId}/`)) return
+  if (onWorkers() || filename.startsWith("photo/") || filename.startsWith("user_")) {
     await (await photoKv()).delete(filename)
     return
   }
-  const file = path.resolve(uploadDir(kind, ownerId), filename)
   const root = path.resolve(process.cwd(), "data", "uploads")
-  if (file.startsWith(root)) fs.rmSync(file, { force: true })
+  for (const file of [path.resolve(uploadDir(userId, kind, ownerId), filename), userId === 1 ? path.resolve(legacyDir(kind, ownerId), filename) : ""]) {
+    if (file && file.startsWith(root)) fs.rmSync(file, { force: true })
+  }
 }

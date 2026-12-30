@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-47231}",
     "lint": "eslint",
-    "test": "tsx --test src/lib/herd.test.ts src/lib/mmf.test.ts src/lib/sqlite.test.ts src/lib/auth.test.ts src/lib/cut-sheet.test.ts",
+    "test": "tsx --test src/lib/herd.test.ts src/lib/mmf.test.ts src/lib/sqlite.test.ts src/lib/auth.test.ts src/lib/cut-sheet.test.ts src/lib/multi-user.test.ts",
     "hostgator:zip": "node scripts/build-hostgator-zip.mjs",
     "cf:build": "opennextjs-cloudflare build",
     "cf:dev": "wrangler dev --port 47241",

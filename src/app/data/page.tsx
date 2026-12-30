@@ -3,8 +3,10 @@ import { NotebookImport } from "@/components/notebook-import"
 import { FormBox } from "@/components/form-box"
 import { Textarea } from "@/components/ui/textarea"
 import { importCsvAction } from "@/lib/actions"
+import { requireUser } from "@/lib/auth"
 
-export default function DataPage() {
+export default async function DataPage() {
+  const session = await requireUser()
   return (
     <div className="grid gap-8">
       <div>
@@ -38,16 +40,18 @@ export default function DataPage() {
         </p>
       </section>
 
-      <section className="grid gap-3">
-        <h2 className="text-xl">Paste a calving page</h2>
-        <NotebookImport />
-        <p className="text-sm">
-          <Link href="/notebook" className="text-primary underline-offset-4 hover:underline">
-            Notebook notes
-          </Link>{" "}
-          list every merge already applied.
-        </p>
-      </section>
+      {session.role === "owner" ? (
+        <section className="grid gap-3">
+          <h2 className="text-xl">Paste a calving page</h2>
+          <NotebookImport />
+          <p className="text-sm">
+            <Link href="/notebook" className="text-primary underline-offset-4 hover:underline">
+              Notebook notes
+            </Link>{" "}
+            list every merge already applied.
+          </p>
+        </section>
+      ) : null}
     </div>
   )
 }

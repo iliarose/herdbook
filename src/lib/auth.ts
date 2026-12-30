@@ -1,11 +1,21 @@
-import crypto from "crypto"
+import { cache } from "react"
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
-import { getDb } from "./db"
-import { COOKIE_NAME, SESSION_MAX_AGE, sessionSecret, signToken, verifyToken } from "./session-token"
+import { ensureUserDefaults, getDb } from "./db"
+import { COOKIE_NAME, SESSION_MAX_AGE, sessionSecret, signToken, verifyToken, type SessionClaims } from "./session-token"
+import type { Viewer } from "./user-context"
 
 const WINDOW_MS = 15 * 60 * 1000
 const MAX_ATTEMPTS = 8
+const PBKDF2_ITERATIONS = 100_000
+
+export type Account = {
+  id: number
+  email: string
+  farm_name: string | null
+  password_hash: string | null
+  role: "owner" | "user"
+}
 
 export function clientIp(headerList: Headers) {
   const forwarded = headerList.get("x-forwarded-for")
@@ -17,44 +27,87 @@ export function requestIsHttps(headerList: Headers) {
   return headerList.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https"
 }
 
-export async function passwordConfigured() {
-  if (process.env.HERDBOOK_PASSWORD) return true
-  const row = await (await getDb()).prepare("SELECT value FROM meta WHERE key = 'password_hash'").get() as { value: string } | undefined
-  return Boolean(row?.value)
+export function normalizeEmail(email: string) {
+  return email.trim().toLowerCase()
 }
 
-export function hashPassword(password: string) {
-  const salt = crypto.randomBytes(16)
-  const hash = crypto.scryptSync(password, salt, 32, { N: 16384, r: 8, p: 1 })
-  return `scrypt$16384$8$1$${salt.toString("hex")}$${hash.toString("hex")}`
+function hex(bytes: ArrayBuffer | Uint8Array) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  return [...view].map((byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
-export function verifyScrypt(password: string, stored: string) {
+function fromHex(text: string) {
+  if (!/^[a-f0-9]+$/.test(text) || text.length % 2) return null
+  const bytes = new Uint8Array(text.length / 2)
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = Number.parseInt(text.slice(i * 2, i * 2 + 2), 16)
+  return bytes
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array) {
+  if (left.length !== right.length) return false
+  let diff = 0
+  for (let i = 0; i < left.length; i += 1) diff |= left[i] ^ right[i]
+  return diff === 0
+}
+
+async function pbkdf2(password: string, salt: Uint8Array, iterations: number) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"])
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations }, key, 256)
+  return new Uint8Array(bits)
+}
+
+export async function hashPassword(password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const hash = await pbkdf2(password, salt, PBKDF2_ITERATIONS)
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${hex(salt)}$${hex(hash)}`
+}
+
+export async function verifyPasswordHash(password: string, stored: string) {
   const parts = stored.split("$")
-  if (parts.length !== 6 || parts[0] !== "scrypt") return false
-  const N = Number(parts[1])
-  const r = Number(parts[2])
-  const p = Number(parts[3])
-  if (!Number.isFinite(N) || !Number.isFinite(r) || !Number.isFinite(p)) return false
-  const salt = Buffer.from(parts[4], "hex")
-  const expected = Buffer.from(parts[5], "hex")
-  if (salt.length === 0 || expected.length === 0) return false
-  const actual = crypto.scryptSync(password, salt, expected.length, { N, r, p })
-  return crypto.timingSafeEqual(actual, expected)
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false
+  const iterations = Number(parts[1])
+  const salt = fromHex(parts[2])
+  const expected = fromHex(parts[3])
+  if (!Number.isInteger(iterations) || iterations < 1 || !salt || !expected) return false
+  const actual = await pbkdf2(password, salt, iterations)
+  return sameBytes(actual, expected)
 }
 
-function sameText(left: string, right: string) {
-  const a = crypto.createHash("sha256").update(left).digest()
-  const b = crypto.createHash("sha256").update(right).digest()
-  return crypto.timingSafeEqual(a, b)
+async function sameText(left: string, right: string) {
+  const a = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(left)))
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(right)))
+  return sameBytes(a, b)
 }
 
-export async function passwordMatches(password: string) {
+export async function findUserByEmail(email: string): Promise<Account | undefined> {
+  const row = await (await getDb()).prepare("SELECT id, email, farm_name, password_hash, role FROM users WHERE email = ?").get(normalizeEmail(email)) as Account | undefined
+  return row
+}
+
+export async function passwordMatches(user: Account, password: string) {
+  if (user.password_hash) return verifyPasswordHash(password, user.password_hash)
+  if (user.role !== "owner") return false
   const envPassword = process.env.HERDBOOK_PASSWORD
   if (envPassword) return sameText(password, envPassword)
-  const row = await (await getDb()).prepare("SELECT value FROM meta WHERE key = 'password_hash'").get() as { value: string } | undefined
-  if (!row?.value) return false
-  return verifyScrypt(password, row.value)
+  return false
+}
+
+export async function createAccount(email: string, password: string, farmName: string | null) {
+  const normalized = normalizeEmail(email)
+  if (!normalized.includes("@") || normalized.length > 200) return { error: "Enter an email address." }
+  if (password.length < 8) return { error: "Use at least 8 characters." }
+  if (await findUserByEmail(normalized)) return { error: "That email already has an account. Sign in instead." }
+  const hash = await hashPassword(password)
+  const db = await getDb()
+  const result = await db.prepare(`
+    INSERT INTO users (email, farm_name, password_hash, role, created_at)
+    VALUES (?, ?, ?, 'user', ?)
+  `).run(normalized, farmName, hash, new Date().toISOString())
+  const id = Number(result.lastInsertRowid)
+  await ensureUserDefaults(db, id)
+  const user = await findUserByEmail(normalized)
+  if (!user) return { error: "The account could not be created." }
+  return { user }
 }
 
 export async function loginBlocked(ip: string) {
@@ -73,20 +126,15 @@ export async function clearLoginFailures(ip: string) {
   await (await getDb()).prepare("DELETE FROM login_attempts WHERE ip = ?").run(ip)
 }
 
-export async function savePasswordHash(password: string) {
-  await (await getDb())
-    .prepare("INSERT INTO meta (key, value) VALUES ('password_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-    .run(hashPassword(password))
-}
-
-export async function startSession() {
+export async function startSession(user: Account) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE
-  const id = crypto.randomBytes(32).toString("hex")
+  const sid = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("")
   const now = new Date().toISOString()
-  await (await getDb()).prepare("DELETE FROM sessions WHERE expires_at < ?").run(now)
-  await (await getDb()).prepare("INSERT INTO sessions (id, expires_at, created_at) VALUES (?, ?, ?)").run(id, new Date(exp * 1000).toISOString(), now)
-  const secret = sessionSecret()
-  const token = await signToken(id, exp, secret)
+  const db = await getDb()
+  await db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now)
+  await db.prepare("INSERT INTO sessions (id, expires_at, created_at, user_id) VALUES (?, ?, ?, ?)").run(sid, new Date(exp * 1000).toISOString(), now, user.id)
+  const claims: SessionClaims = { sid, userId: user.id, email: user.email, role: user.role, exp }
+  const token = await signToken(claims, sessionSecret())
   return { token, maxAge: SESSION_MAX_AGE }
 }
 
@@ -94,17 +142,24 @@ export async function endSession(id: string) {
   await (await getDb()).prepare("DELETE FROM sessions WHERE id = ?").run(id)
 }
 
-export async function currentSession() {
+async function readSession(): Promise<Viewer | null> {
   const jar = await cookies()
-  const secret = sessionSecret()
-  const parsed = await verifyToken(jar.get(COOKIE_NAME)?.value, secret)
+  const parsed = await verifyToken(jar.get(COOKIE_NAME)?.value, sessionSecret())
   if (!parsed) return null
-  const row = await (await getDb()).prepare("SELECT id, expires_at FROM sessions WHERE id = ?").get(parsed.sid) as
-    | { id: string; expires_at: string }
+  const db = await getDb()
+  const row = await db.prepare("SELECT id, expires_at, user_id FROM sessions WHERE id = ?").get(parsed.sid) as
+    | { id: string; expires_at: string; user_id: number | null }
     | undefined
   if (!row || row.expires_at <= new Date().toISOString()) return null
-  return { id: row.id }
+  if (row.user_id && row.user_id !== parsed.userId) return null
+  const user = await db.prepare("SELECT id, email, farm_name, role FROM users WHERE id = ?").get(parsed.userId) as
+    | { id: number; email: string; farm_name: string | null; role: "owner" | "user" }
+    | undefined
+  if (!user) return null
+  return { userId: user.id, email: user.email, role: user.role, sid: row.id, farmName: user.farm_name }
 }
+
+export const currentSession = cache(readSession)
 
 export async function requireUser() {
   const session = await currentSession()
@@ -112,7 +167,13 @@ export async function requireUser() {
   return session
 }
 
+export async function requireOwner() {
+  const session = await requireUser()
+  if (session.role !== "owner") redirect("/")
+  return session
+}
+
 export function safeNext(value: string) {
-  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) return "/"
+  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/login") || value.startsWith("/signup")) return "/"
   return value
 }

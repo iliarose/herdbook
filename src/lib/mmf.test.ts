@@ -87,11 +87,12 @@ test("linking Hermione only updates the local book", async () => {
       website_description TEXT,
       website_tags TEXT,
       website_last_synced TEXT,
-      website_sync_error TEXT
+      website_sync_error TEXT,
+      user_id INTEGER NOT NULL DEFAULT 1
     );
   `)
-  await db.prepare("INSERT INTO animals (name, dam_name) VALUES ('Hermonie', 'Sugar')").run()
-  await db.prepare("INSERT INTO animals (name, dam_name) VALUES ('Harry', 'Hermonie')").run()
+  await db.prepare("INSERT INTO animals (name, dam_name, user_id) VALUES ('Hermonie', 'Sugar', 1)").run()
+  await db.prepare("INSERT INTO animals (name, dam_name, user_id) VALUES ('Harry', 'Hermonie', 1)").run()
   const notes = await applyAnimalLinks(db, [
     {
       id: "hermione",

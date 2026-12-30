@@ -32,7 +32,8 @@ export const dynamic = "force-dynamic"
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = (await headers()).get("x-herdbook-pathname") || ""
-  if (pathname !== "/login") await requireUser()
+  const open = pathname === "/login" || pathname === "/signup"
+  const session = open ? null : await requireUser()
   return (
     <html lang="en" className="dark">
       <head>
@@ -43,7 +44,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         />
       </head>
       <body className={`${sans.variable} ${heading.variable} antialiased`}>
-        <Shell>{children}</Shell>
+        <Shell viewer={session}>{children}</Shell>
       </body>
     </html>
   )

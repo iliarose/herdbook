@@ -45,6 +45,7 @@ export type Animal = {
   processing_cost: string | null
   cut_sheet_key: string | null
   cut_sheet_name: string | null
+  user_id: number
   a2_status: A2Status | null
   polled_status: PolledStatus | null
   no_vaccines: number

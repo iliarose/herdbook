@@ -126,7 +126,7 @@ export async function toSiteAnimal(db: AsyncDb, animal: AnimalWeb): Promise<Site
 }
 
 export async function getAnimalWeb(db: AsyncDb, id: number): Promise<AnimalWeb | undefined> {
-  return await db.prepare("SELECT * FROM animals WHERE id = ?").get(id) as AnimalWeb | undefined
+  return await db.prepare("SELECT * FROM animals WHERE id = ? AND user_id = 1").get(id) as AnimalWeb | undefined
 }
 
 export async function publishAnimal(id: number, client?: MmfClient, db?: AsyncDb) {
@@ -187,7 +187,7 @@ export async function syncSoldStatus(id: number, next: "sold" | string, client?:
 }
 
 export async function applyAnimalLinks(db: AsyncDb, remote: SiteAnimal[]): Promise<string[]> {
-  const locals = await db.prepare("SELECT id, name, website_id, website_status FROM animals").all() as {
+  const locals = await db.prepare("SELECT id, name, website_id, website_status FROM animals WHERE user_id = 1").all() as {
     id: number
     name: string
     website_id: string | null
@@ -206,9 +206,9 @@ export async function applyAnimalLinks(db: AsyncDb, remote: SiteAnimal[]): Promi
     }
     const local = matches[0]
     if (local.name.toLowerCase() === "hermonie") {
-      await db.prepare("UPDATE animals SET name = 'Hermione' WHERE id = ?").run(local.id)
-      await db.prepare("UPDATE animals SET dam_name = 'Hermione' WHERE lower(dam_name) = 'hermonie'").run()
-      await db.prepare("UPDATE animals SET sire_name = 'Hermione' WHERE lower(sire_name) = 'hermonie'").run()
+      await db.prepare("UPDATE animals SET name = 'Hermione' WHERE id = ? AND user_id = 1").run(local.id)
+      await db.prepare("UPDATE animals SET dam_name = 'Hermione' WHERE user_id = 1 AND lower(dam_name) = 'hermonie'").run()
+      await db.prepare("UPDATE animals SET sire_name = 'Hermione' WHERE user_id = 1 AND lower(sire_name) = 'hermonie'").run()
       local.name = "Hermione"
       notes.push("Renamed Hermonie to Hermione to match the website spelling. The website record was not edited.")
     }
@@ -240,7 +240,7 @@ async function pushPendingPhotos(db: AsyncDb, api: MmfClient, kind: string, owne
     .prepare("SELECT * FROM website_photos WHERE kind = ? AND owner_id = ? AND remote_name IS NULL")
     .all(kind, ownerId) as PhotoRow[]
   for (const photo of photos) {
-    const bytes = await readPhotoFile(kind, ownerId, photo.filename)
+    const bytes = await readPhotoFile(1, kind, ownerId, photo.filename)
     if (!bytes) continue
     const result = (await api.uploadPhoto(`/${collectionPath(kind)}/${encodeURIComponent(siteId)}/photos`, {
       bytes,

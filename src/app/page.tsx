@@ -53,6 +53,21 @@ export default async function DashboardPage() {
         <p className="mt-1 text-sm text-muted-foreground">{formatDate(today)}</p>
       </div>
 
+      {animals.length === 0 ? (
+        <section className="grid gap-3 rounded-xl bg-card px-4 py-6 ring-1 ring-foreground/10">
+          <h2 className="text-2xl">Welcome to your herd book</h2>
+          <p className="text-sm text-muted-foreground">Nothing is in this book yet. Add the first animal, or import a spreadsheet from the herd page.</p>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/animals/new" className="inline-flex h-11 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
+              Add your first animal
+            </Link>
+            <Link href="/animals" className="inline-flex h-11 items-center rounded-lg bg-secondary px-4 text-sm font-medium text-secondary-foreground">
+              Import from spreadsheet
+            </Link>
+          </div>
+        </section>
+      ) : null}
+
       {meat.length ? (
         <section className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
           <h2 className="text-xl">Meat back in {year}</h2>
